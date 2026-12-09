@@ -17,6 +17,19 @@
 - LINE Developers の LIFF アプリの「エンドポイント URL」にこの URL を設定する
 - 納品時：beyond.english.system で GitHub アカウントを作ってリポジトリを移管し、エンドポイント URL を新しい URL に差し替える
 
+## 本番と開発用（2026-12-09）
+
+同じファイルを 2 つのリポジトリに送る。`config.js` が、開いている URL で向き先を切り替える（運営の画面と同じ形）。
+
+| URL | 向き先 | 送る道具 | LIFF |
+|---|---|---|---|
+| `https://beyond-international.github.io/beyond-liff/` | 本番（beyond-prod） | `npm run deploy:web` | 「Beyond レッスン予約」`https://liff.line.me/2013082677-1kOMULv8`（プロバイダー Beyond International） |
+| `https://beyond-international.github.io/beyond-liff-dev/` と localhost | 開発用（beyond-dev） | `npm run deploy:web-dev` | 「beyond-dev」`https://liff.line.me/2011635422-YUCoskrr`（蒲澤の開発用のプロバイダー） |
+
+- 開発用では、画面の上に黄色の縞の帯「これは開発用（練習用）の画面です。本番には入りません。」が出て、題名に【開発用】が付く
+- **画面を直したら、両方に送る**
+- LIFF のエンドポイント URL は、それぞれ上の URL にする
+
 ## 画面の入口（リッチメニューの1項目。2026-09-24 にん決定）
 
 | 項目 | URL |

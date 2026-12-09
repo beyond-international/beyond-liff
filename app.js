@@ -4,6 +4,14 @@
   'use strict';
   var CFG = window.BEYOND_CONFIG;
   var app = document.getElementById('app');
+  // 開発用（練習用）の印（2026-12-09）：本番と同じファイルを 2 か所に置くので、開発用では上に帯を出す（config.js の envLabel）
+  if (CFG.envLabel) {
+    var devbar = document.createElement('div');
+    devbar.className = 'devbar';
+    devbar.textContent = 'これは' + CFG.envLabel + '（練習用）の画面です。本番には入りません。';
+    document.body.insertBefore(devbar, app);
+    document.title = '【' + CFG.envLabel + '】' + document.title;
+  }
   var qs = new URLSearchParams(location.search);
   var PAGE = qs.get('p') || 'home';   // 入口は1つ（ホーム。2026-09-24 にん決定）。p=book/list/count は古いリンク用に残す（p=contact は 2026-10-16 に画面ごとやめた。ホームに行く）
   var DEV = { key: qs.get('dev') || '', sub: qs.get('sub') || '' };
