@@ -625,13 +625,13 @@
   // ---------- 予約の流れ（画面②〜⑤） ----------
   /**
    * 予約の流れの状態（2026-10-21 社長確定：1 回ずつ。docs/screen-line.md 8章）。
-   * wishDate：選んだ日（1 つ）、wishBands：時間帯（1〜2 つ。午前／午後／夕方／夜）、cands：候補（おすすめ順 6 件まで）、pick：選んだ候補の番号、online：「オンラインで受ける」
+   * wishDate：選んだ日（1 つ）、wishBands：時間帯（1 つだけ。2026-12-10 社長。配列のまま持つ。午前／午後／夕方／夜）、cands：候補（おすすめ順 6 件まで）、pick：選んだ候補の番号、online：「オンラインで受ける」
    * keep：「続けてもう1回」で引き継ぐもの（先生・月・時間帯）。日は選び直す（1日1回）
    */
   function startBookingState(original, keep) {
     S.page = 'book';
     S.book = { mode: original ? '振替' : '通常', original: original, teacherIds: keep ? keep.teacherIds.slice() : [], month: keep ? keep.month : '', months: [],
-      wishDate: '', wishBands: keep ? keep.bands.slice() : [], bandNote: '', cands: [], pick: -1, online: original ? !!original.online : false,
+      wishDate: '', wishBands: keep ? keep.bands.slice(0, 1) : [], bandNote: '', cands: [], pick: -1, online: original ? !!original.online : false,
       days: {}, cal: {}, pre: null, provisional: false, waiting: false, touched: !!keep };
   }
   function startBooking(original, pre, keep) {
@@ -756,10 +756,10 @@
       return { ok: true, month: month, days: days, count: tnCount(input), limit: bookingLimit(month, s), selfHours: input.settings.selfHours || null };
     },
     candidates: function (p) {
-      var input = planInput(Object.assign({}, p, { wishDates: [p.date], wishBands: p.bands || [] }));
+      var input = planInput(Object.assign({}, p, { wishDates: [p.date], wishBands: (p.bands || []).slice(0, 1) }));
       var pre = tnPrecheck(input);
       if (pre) return { ok: false, code: pre.code, error: pre.message };
-      return { ok: true, rows: tnTopCandidates(input, String(p.date), p.bands || [], 6).map(planRow), lineBands: tnLineBands(input, String(p.date), p.bands || []), student: S.current };
+      return { ok: true, rows: tnTopCandidates(input, String(p.date), (p.bands || []).slice(0, 1), 6).map(planRow), lineBands: tnLineBands(input, String(p.date), (p.bands || []).slice(0, 1)), student: S.current };
     },
   };
   /** 端末の中で計算できればそうする。できなければ（材料がない・古い・計算で例外）GAS に聞く */
@@ -903,7 +903,7 @@
       h('div', {}, ['それ以外の時間' + (line.length ? 'と' + line.join('・') : '') + 'は、LINE のメッセージでご予約ください。']),
     ]);
   }
-  /** 画面③：日を 1 つ選び、その日の時間帯を 1〜2 つ選ぶ（docs/screen-line.md 8.2） */
+  /** 画面③：日を 1 つ選び、その日の時間帯を 1 つ選ぶ（docs/screen-line.md 8.2。時間帯は 1 つだけ＝2026-12-10 社長） */
   function drawCalendar() {
     var B = S.book, r = B.cal[B.month];
     var names = B.teachers.filter(function (t) { return B.teacherIds.indexOf(t.id) >= 0; }).map(function (t) { return t.name; });
@@ -932,9 +932,7 @@
     var bandBtns = BANDS.map(function (b) {
       var on = B.wishBands.indexOf(b[0]) >= 0;
       return h('button', { class: 'chip band' + (on ? ' on' : ''), onclick: function () {
-        if (on) B.wishBands = B.wishBands.filter(function (x) { return x !== b[0]; });
-        else if (B.wishBands.length >= 2) { B.bandNote = '時間帯は 2 つまで選べます。外してから選び直してください。'; drawCalendar(); return; }
-        else B.wishBands = B.wishBands.concat([b[0]]);
+        B.wishBands = on ? [] : [b[0]];   // 時間帯は 1 つだけ（別のものを押すと、前のものは外れる。日と同じ）
         B.bandNote = ''; drawCalendar();
       } }, [b[0], h('span', { class: 'sub' }, [b[1]])]);
     });
@@ -957,7 +955,7 @@
       h('div', { class: 'legend' }, ['○ 空きあり　△ 残りわずか　× 満席　− 受付終了　● 予約済み（1日1回）' + (r.selfHours ? '　L LINE のメッセージで受付' : '') + '　印なし＝出勤なし']),
       B.dayNote ? msg(B.dayNote, 'info') : null,
       selectedDay ? h('div', { class: 'bands' }, [
-        h('div', { class: 'sec-title' }, [dispDate(selectedDay) + ' の時間帯を選んでください', h('span', { class: 'muted small' }, ['（1つか2つ）'])]),
+        h('div', { class: 'sec-title' }, [dispDate(selectedDay) + ' の時間帯を選んでください', h('span', { class: 'muted small' }, ['（1つ）'])]),
         h('div', { class: 'chips' }, bandBtns),
         B.bandNote ? msg(B.bandNote, 'warn') : null,
         lineSel.length ? msg('「' + lineSel.join('・') + '」：' + LINE_ONLY, 'info') : null,
