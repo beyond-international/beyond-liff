@@ -8,7 +8,7 @@
  *   teacherIds: [選んだ先生ID]
  *   teachers: [{ id, active, courses:[], stores:[] }]
  *   wishDates: ['yyyy-MM-dd']      画面③でタップした日（2026-10-21 から 1 日だけ。10章）
- *   wishBands: ['午前'|'午後'|'夕方'|'夜']  空＝制限なし（2026-10-21 から 4 区分：〜12:00／12:00〜16:00／16:00〜18:00／18:00〜。1〜2 つ）
+ *   wishBands: ['午前'|'午後'|'夕方'|'夜']  空＝制限なし（4 区分：〜13:00／13:00〜16:00／16:00〜18:00／18:00〜。2026-12-10 に午前と午後の境を 12:00 → 13:00。1〜2 つ）
  *   targetMonth: 'yyyy-MM'
  *   slots: [{ date, teacherId, store, start, end }]          枠（分）。store が空＝指定なし（担当店舗のどこでも）。その枠の候補の店舗は生徒の店舗
  *   bookings: [{ id, studentId, teacherId, date, start, end, state, store }]
@@ -16,7 +16,9 @@
  *   now: { ymd, minutes }          現在（日本時間）
  *   settings: { releaseDay, releaseMinutes, rangeMonths, stepMinutes, minLeadDays, minLeadMinutes,
  *               absentFreesSlot, spreadWeekly, gapFirst, earlyFirst,
- *               travel: { '店舗A|店舗B': 分 } }   店舗間の移動時間（2026-09-25。ない組は 0）
+ *               travel: { '店舗A|店舗B': 分 },    店舗間の移動時間（2026-09-25。ない組は 0）
+ *               selfHours: { '月': [開始分, 終了分], …, '日': null },   生徒さんが画面から予約できる時間（2026-12-10。11章）。ない＝制限なし。曜日がない・null＝その曜日は画面から取れない
+ *               noGaps: bool, fillMinutes: [45, 60] }   虫食いを作る時刻を出さない（2026-12-10。11章）
  */
 
 var TN_WEEK_ = ['日', '月', '火', '水', '木', '金', '土'];
@@ -30,8 +32,9 @@ function tnDiffDays_(a, b) { return Math.abs(Math.round((tnDate_(a) - tnDate_(b)
 function tnWeekday_(ymd) { return TN_WEEK_[tnDate_(ymd).getDay()]; }
 /** 月曜始まりの週のキー（その週の月曜の日付） */
 function tnWeekKey_(ymd) { var d = tnDate_(ymd); var back = (d.getDay() + 6) % 7; return tnAddDays_(ymd, -back); }
-/** 時間帯の区分（決定 B。2026-10-21 に 4 区分へ：境界 12:00・16:00・18:00。10/16 までは 12:00・17:00 の 3 区分） */
-function tnBand_(start) { return start < 720 ? '午前' : start < 960 ? '午後' : start < 1080 ? '夕方' : '夜'; }
+/** 時間帯の区分（決定 B）。4 区分：境界 13:00・16:00・18:00（2026-12-10 社長：午前と午後の境を 12:00 → 13:00。10/21〜12/10 は 12:00・16:00・18:00、10/16 までは 12:00・17:00 の 3 区分） */
+var TN_BANDS_ = [['午前', 0, 780], ['午後', 780, 960], ['夕方', 960, 1080], ['夜', 1080, 1440]];
+function tnBand_(start) { for (var i = 0; i < TN_BANDS_.length; i++) if (start < TN_BANDS_[i][2]) return TN_BANDS_[i][0]; return '夜'; }
 function tnOverlap_(aS, aE, bS, bE) { return aS < bE && bS < aE; }
 function tnMonthAdd_(ym, n) { var p = ym.split('-'); var d = new Date(Number(p[0]), Number(p[1]) - 1 + n, 1); return d.getFullYear() + '-' + tnP2_(d.getMonth() + 1); }
 function tnShort_(ymd) { var p = ymd.split('-'); return Number(p[1]) + '/' + Number(p[2]); }
@@ -161,6 +164,51 @@ function tnRejectPrefs_(input, c) {
   return null;
 }
 
+/**
+ * 11章（2026-12-10 社長）：生徒さんが画面から予約できる時間（曜日ごと）。レッスンがその時間の中に収まること。
+ * 設定がなければ制限なし。固定枠の自動予約と運営の手入力には掛けない（この関数を通らない）
+ */
+function tnSelfWindow_(settings, ymd) {
+  var h = settings && settings.selfHours;
+  if (!h) return [0, 1440];
+  var w = h[tnWeekday_(ymd)];
+  return w && w.length === 2 ? w : null;
+}
+function tnRejectSelf_(input, c) {
+  var w = tnSelfWindow_(input.settings, c.date);
+  return w && c.start >= w[0] && c.end <= w[1] ? null : '画面から予約できない時間';
+}
+/**
+ * 選んだ時間帯のうち、その日は画面から予約できない時間帯（「この時間帯は LINE からご予約ください」を出す）。
+ * その時間帯に始まり、画面から予約できる時間に収まる開始時刻が 1 つもない時間帯。bands が空なら 4 区分すべてを見る
+ */
+function tnLineBands(input, date, bands) {
+  var w = tnSelfWindow_(input.settings, date), m = input.student.courseMinutes || 45;
+  return TN_BANDS_.filter(function (b) {
+    if (bands && bands.length && bands.indexOf(b[0]) < 0) return false;
+    return !w || Math.max(w[0], b[1]) > Math.min(w[1] - m, b[2] - 1);
+  }).map(function (b) { return b[0]; });
+}
+
+/**
+ * 11章（2026-12-10 社長）：虫食いを作る時刻か。
+ * 候補が入る空き（その先生・その日の、出勤時間の中で予約の入っていない続きの時間。時間帯の外も含めて 1 日全体で見る）について、
+ * 「空きの端にくっつけて入れたとき」と比べて、あとから入れられるレッスンの数が減るなら true。
+ * 数え方：残った時間に 45 分が何本・60 分が何本入るか（settings.fillMinutes）を、長さごとに比べる。
+ * 例：16:00〜18:00 の空きに 45 分 → 16:00・16:15・17:00・17:15 は出す、16:30・16:45 は出さない（60 分が入らなくなる）
+ */
+function tnWastes_(input, c) {
+  var blocking = tnBlockingStates_(input), gS = c.slotStart, gE = c.slotEnd;
+  input.bookings.forEach(function (b) {
+    if (b.teacherId !== c.teacherId || b.date !== c.date || blocking.indexOf(b.state) < 0 || tnIsOriginal_(input, b)) return;
+    if (b.end <= c.start && b.end > gS) gS = b.end;
+    if (b.start >= c.end && b.start < gE) gE = b.start;
+  });
+  var left = c.start - gS, right = gE - c.end, rest = left + right;
+  var units = (input.settings.fillMinutes && input.settings.fillMinutes.length) ? input.settings.fillMinutes : [45, 60];
+  return units.some(function (d) { return Math.floor(left / d) + Math.floor(right / d) < Math.floor(rest / d); });
+}
+
 /** 3章：候補を作る。dates＝対象の日付、teacherIds＝対象の先生（省略時は使える先生全員） */
 function tnCandidates(input, dates, teacherIds) {
   var s = input.student, step = input.settings.stepMinutes;
@@ -173,7 +221,7 @@ function tnCandidates(input, dates, teacherIds) {
         if (sl.date !== date || sl.teacherId !== tid || !tnSlotFits_(sl, s)) return;
         for (var st = sl.start; st + s.courseMinutes <= sl.end; st += step) {
           var c = { date: date, teacherId: tid, store: s.store, start: st, end: st + s.courseMinutes, slotStart: sl.start, slotEnd: sl.end };   // 指定なしの枠でも、予約の店舗は生徒の店舗
-          if (tnRejectBasic_(input, c) || tnRejectPrefs_(input, c)) continue;
+          if (tnRejectBasic_(input, c) || tnRejectSelf_(input, c) || tnRejectPrefs_(input, c)) continue;
           out.push(c);
         }
       });
@@ -232,6 +280,7 @@ function tnReason_(ev, weekAlreadyUsed) {
  * 並びは 4.3（つながり度・先月同枠・移動なし・早さ）。選択済みは空（先生の既存予約だけを予定とする）。
  * 間引き（Q-M にん承認）：同じ先生では、開始がコースの長さ以上離れた候補だけを採る（15:00 を採ったら 15:15・15:30 は飛ばし、15:45 は採る）。
  * 先生が 2 人以上なら、先生ごとの最良を先に 1 件ずつ出してから残りを並べる。limit に満たなければ、飛ばした候補を順に足す。
+ * 11章（2026-12-10）：settings.noGaps なら、虫食いを作る時刻（tnWastes_）は候補にしない。空きの端にくっつく時刻は必ず残る。
  * 戻り値：[{ date, teacherId, store, start, end, slotStart, slotEnd, reason }]（おすすめ順）
  */
 function tnTopCandidates(input, date, bands, limit) {
@@ -240,6 +289,7 @@ function tnTopCandidates(input, date, bands, limit) {
   inp.wishDates = [date]; inp.wishBands = bands || [];
   var n = limit || 6;
   var cands = tnCandidates(inp, [date]);
+  if (inp.settings.noGaps) cands = cands.filter(function (c) { return !tnWastes_(inp, c); });
   cands.forEach(function (c) { c.ev = tnEvaluate_(inp, c, []); });
   cands.sort(function (a, b) { return tnCompare_(a, b, inp.settings, false); });
   var gap = inp.student.courseMinutes || 45;
@@ -272,7 +322,7 @@ function tnRecheck(input, rows) {
     var inSlot = input.slots.some(function (sl) {
       return sl.date === r.date && sl.teacherId === r.teacherId && sl.start <= r.start && r.end <= sl.end;
     });
-    var why = inSlot ? tnRejectBasic_(input, r) : '出勤時間外';
+    var why = inSlot ? (tnRejectBasic_(input, r) || tnRejectSelf_(input, r)) : '出勤時間外';   // 画面から予約できる時間（11章）は、確定のときにも見る
     if (why) failed.push({ index: i, why: why });
   });
   return { ok: !limitShort && !failed.length, limitShort: limitShort, limit: limit, failed: failed };
@@ -280,6 +330,6 @@ function tnRecheck(input, rows) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_,
+    tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnWastes_: tnWastes_,
   };
 }

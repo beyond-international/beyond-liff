@@ -136,6 +136,10 @@ h3.sec { margin: 18px 0 8px; font-size: 19px; }
 .kind.k-休講 { background: var(--warn-bg); color: var(--warn); }
 
 /* 2026-10-21 B-1・B-2：1 回ずつの予約（候補カード・時間帯・● 予約済み） */
+/* 画面から予約できない日（LINE のメッセージで受付。2026-12-10） */
+.cal .d.line { color: #aab1ba; background: #f7f8fa; }
+.cal .d.line .mk { color: #8a94a0; font-weight: 700; }
+.selfnote { margin-top: 12px; padding: 10px 12px; background: #f3f6fa; border-radius: 10px; color: #44505e; line-height: 1.6; }
 .cal .d.mine { color: #c0c6cd; }
 .cal .d.mine .mk { color: var(--blue); }
 .bands { margin-top: 12px; }

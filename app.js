@@ -744,19 +744,22 @@
       input.slots.forEach(function (sl) { if (input.teacherIds.indexOf(sl.teacherId) >= 0 && (!sl.store || sl.store === s.store)) hasSlot[sl.date] = true; });   // 店舗が空の枠＝指定なし（どこでも）
       var perDay = {};
       tnCandidates(input, dates).forEach(function (c) { perDay[c.date] = (perDay[c.date] || 0) + 1; });
+      // LINE で受け付ける日（2026-12-10）：画面から予約できる時間の外にだけ空きがある日（日曜、午前だけ出勤の平日など）
+      var lineDay = {};
+      if (input.settings.selfHours) tnCandidates(Object.assign({}, input, { settings: Object.assign({}, input.settings, { selfHours: undefined }) }), dates).forEach(function (c) { if (!perDay[c.date]) lineDay[c.date] = true; });
       // ● 予約済み（2026-10-21）：自分の「予約中」がある日は押せない（1日1回）。振替では元の予約を除く
       var mine = {};
       input.bookings.forEach(function (b) { if (b.studentId === s.id && b.state === '予約中' && !(input.original && b.id === input.original.id)) mine[b.date] = true; });
       var days = {}, today = input.now.ymd, st = input.settings;
       var closed = function (dt) { var dl = addDaysYmd(dt, -st.minLeadDays); return today > dl || (today === dl && input.now.minutes >= st.minLeadMinutes); };   // 最短受付（設定。前日 22:00）を過ぎた日
-      dates.forEach(function (dt) { var n = perDay[dt] || 0; days[dt] = dt < today ? 'past' : mine[dt] ? 'mine' : closed(dt) ? (hasSlot[dt] ? 'closed' : 'none') : n >= 3 ? 'ok' : n > 0 ? 'few' : hasSlot[dt] ? 'full' : 'none'; });
-      return { ok: true, month: month, days: days, count: tnCount(input), limit: bookingLimit(month, s) };
+      dates.forEach(function (dt) { var n = perDay[dt] || 0; days[dt] = dt < today ? 'past' : mine[dt] ? 'mine' : closed(dt) ? (hasSlot[dt] ? 'closed' : 'none') : n >= 3 ? 'ok' : n > 0 ? 'few' : lineDay[dt] ? 'line' : hasSlot[dt] ? 'full' : 'none'; });
+      return { ok: true, month: month, days: days, count: tnCount(input), limit: bookingLimit(month, s), selfHours: input.settings.selfHours || null };
     },
     candidates: function (p) {
       var input = planInput(Object.assign({}, p, { wishDates: [p.date], wishBands: p.bands || [] }));
       var pre = tnPrecheck(input);
       if (pre) return { ok: false, code: pre.code, error: pre.message };
-      return { ok: true, rows: tnTopCandidates(input, String(p.date), p.bands || [], 6).map(planRow), student: S.current };
+      return { ok: true, rows: tnTopCandidates(input, String(p.date), p.bands || [], 6).map(planRow), lineBands: tnLineBands(input, String(p.date), p.bands || []), student: S.current };
     },
   };
   /** 端末の中で計算できればそうする。できなければ（材料がない・古い・計算で例外）GAS に聞く */
@@ -877,8 +880,29 @@
       drawCalendar();
     });
   }
-  // 時間帯（2026-10-21 社長一任・にん決裁：4 区分。logic-teian.md 10章の tnBand_ と同じ境界）
-  var BANDS = [['午前', '〜12:00'], ['午後', '12:00〜16:00'], ['夕方', '16:00〜18:00'], ['夜', '18:00〜']];
+  // 時間帯（4 区分。logic-teian.md 10章の tnBand_ と同じ境界。2026-12-10 社長：午前と午後の境を 13:00 に）
+  var BANDS = [['午前', '〜13:00', 0, 780], ['午後', '13:00〜16:00', 780, 960], ['夕方', '16:00〜18:00', 960, 1080], ['夜', '18:00〜', 1080, 1440]];
+  var LINE_ONLY = 'この時間帯は LINE からご予約ください。';
+  /** その日・その時間帯は、画面から予約できない（LINE のメッセージで受け付ける）か。selfHours＝曜日ごとの [開始分, 終了分]（2026-12-10。logic-teian.md 11章。tnLineBands と同じ判定） */
+  function lineOnlyBand(selfHours, ymd, band) {
+    if (!selfHours) return false;
+    var w = selfHours[WD[ymdToDate(ymd).getDay()]], m = (S.current && S.current.courseMinutes) || 45;
+    return !w || Math.max(w[0], band[2]) > Math.min(w[1] - m, band[3] - 1);
+  }
+  /** カレンダーの下の案内：画面から予約できる時間（設定から作る） */
+  function selfHoursNote(sh) {
+    if (!sh) return null;
+    var span = function (w) { return hm(w[0]) + '〜' + hm(w[1]); };
+    var wk = ['月', '火', '水', '木', '金'], same = wk.every(function (d) { return sh[d] && sh['月'] && sh[d][0] === sh['月'][0] && sh[d][1] === sh['月'][1]; });
+    var ok = [], line = [];
+    if (same) ok.push('平日 ' + span(sh['月'])); else wk.forEach(function (d) { if (sh[d]) ok.push(d + '曜 ' + span(sh[d])); else line.push(d + '曜日'); });
+    if (sh['土']) ok.push('土曜 ' + span(sh['土'])); else line.push('土曜日');
+    if (!sh['日']) line.push('日曜日'); else ok.push('日曜 ' + span(sh['日']));
+    return h('div', { class: 'selfnote small' }, [
+      h('div', {}, ['この画面から予約できる時間：', h('b', {}, [ok.join('、')])]),
+      h('div', {}, ['それ以外の時間' + (line.length ? 'と' + line.join('・') : '') + 'は、LINE のメッセージでご予約ください。']),
+    ]);
+  }
   /** 画面③：日を 1 つ選び、その日の時間帯を 1〜2 つ選ぶ（docs/screen-line.md 8.2） */
   function drawCalendar() {
     var B = S.book, r = B.cal[B.month];
@@ -894,8 +918,10 @@
     for (var i = 0; i < first.getDay(); i++) grid.push(h('div'));
     Object.keys(r.days).sort().forEach(function (ymd) {
       var st = r.days[ymd], on = B.wishDate === ymd, past = ymd < today || st === 'past';
-      var mk = st === 'ok' ? '○' : st === 'few' ? '△' : st === 'full' ? '×' : st === 'closed' ? '−' : st === 'mine' ? '●' : '';
+      var mk = st === 'ok' ? '○' : st === 'few' ? '△' : st === 'full' ? '×' : st === 'closed' ? '−' : st === 'mine' ? '●' : st === 'line' ? 'L' : '';
       var d = h('div', { class: 'd ' + st + (on ? ' on' : '') + (past ? ' past' : ''), onclick: function () {
+        if (st === 'line' && !past) { B.wishDate = ''; B.dayNote = dispDate(ymd) + ' は、LINE のメッセージでご予約ください。'; drawCalendar(); return; }   // 画面から予約できない日（2026-12-10）
+        B.dayNote = '';
         if (!(st === 'ok' || st === 'few') || past) return;
         B.wishDate = on ? '' : ymd;   // 日は 1 つだけ（2 つ目を押すと前の日は外れる）
         B.bandNote = ''; drawCalendar();
@@ -913,6 +939,8 @@
       } }, [b[0], h('span', { class: 'sub' }, [b[1]])]);
     });
 
+    // 選んだ時間帯のうち、この日は LINE のメッセージで受け付けるもの（2026-12-10）。全部がそうなら、先へ進むボタンは押せない
+    var lineSel = selectedDay ? BANDS.filter(function (b) { return B.wishBands.indexOf(b[0]) >= 0 && lineOnlyBand(r.selfHours, selectedDay, b); }).map(function (b) { return b[0]; }) : [];
     var body = [
       h('button', { class: 'btn ghost', style: 'text-align:left;padding:4px 0', onclick: drawTeachers }, ['← 先生を選び直す']),
       // 振替のときは、動かす元の予約をここにも出す（2026-11-12 にん。先生を選ぶ画面と同じ文）
@@ -921,21 +949,24 @@
       r.blocked ? msg(r.blocked, 'warn') : null,
       (B.autoNext && B.month === B.months[1] && !r.blocked) ? msg(dispMonth(B.months[0]) + '分の回数はすべてご予約済みのため、' + dispMonth(B.month) + 'を表示しています。', 'info') : null,
       h('div', { class: 'cal-nav' }, [
-        h('button', { disabled: mi <= 0, onclick: function () { B.month = B.months[mi - 1]; B.cal[B.month] ? drawCalendar() : screenCalendar(); } }, ['‹']),
+        h('button', { disabled: mi <= 0, onclick: function () { B.dayNote = ''; B.month = B.months[mi - 1]; B.cal[B.month] ? drawCalendar() : screenCalendar(); } }, ['‹']),
         h('span', {}, [B.month.split('-')[0] + '年' + dispMonth(B.month)]),
-        h('button', { disabled: mi >= B.months.length - 1, onclick: function () { B.month = B.months[mi + 1]; B.cal[B.month] ? drawCalendar() : screenCalendar(); } }, ['›']),
+        h('button', { disabled: mi >= B.months.length - 1, onclick: function () { B.dayNote = ''; B.month = B.months[mi + 1]; B.cal[B.month] ? drawCalendar() : screenCalendar(); } }, ['›']),
       ]),
       h('div', { class: 'cal' }, grid),
-      h('div', { class: 'legend' }, ['○ 空きあり　△ 残りわずか　× 満席　− 受付終了　● 予約済み（1日1回）　印なし＝出勤なし']),
+      h('div', { class: 'legend' }, ['○ 空きあり　△ 残りわずか　× 満席　− 受付終了　● 予約済み（1日1回）' + (r.selfHours ? '　L LINE のメッセージで受付' : '') + '　印なし＝出勤なし']),
+      B.dayNote ? msg(B.dayNote, 'info') : null,
       selectedDay ? h('div', { class: 'bands' }, [
         h('div', { class: 'sec-title' }, [dispDate(selectedDay) + ' の時間帯を選んでください', h('span', { class: 'muted small' }, ['（1つか2つ）'])]),
         h('div', { class: 'chips' }, bandBtns),
         B.bandNote ? msg(B.bandNote, 'warn') : null,
+        lineSel.length ? msg('「' + lineSel.join('・') + '」：' + LINE_ONLY, 'info') : null,
       ]) : h('p', { class: 'muted small', style: 'margin-top:10px' }, ['日を押すと、時間帯を選べます。']),
+      selfHoursNote(r.selfHours),
       B.months.length === 1 ? h('p', { class: 'muted small' }, ['翌月分の予約は ' + B.releaseDay + '日 ' + B.releaseTime + ' から受け付けます']) : null,
     ];
     render(title, body, [
-      h('button', { class: 'btn', disabled: !selectedDay || !B.wishBands.length || !!r.blocked, onclick: screenCandidates }, ['この日の空きを見る']),
+      h('button', { class: 'btn', disabled: !selectedDay || !B.wishBands.length || !!r.blocked || lineSel.length === B.wishBands.length, onclick: screenCandidates }, ['この日の空きを見る']),
     ]);
   }
 
@@ -945,7 +976,7 @@
     busy(B.mode === '振替' ? '振替先の空き' : '空き', '空きを探しています…');
     planApi('candidates', { studentId: S.current.id, teacherIds: B.teacherIds, date: B.wishDate, bands: B.wishBands, month: B.month, originalId: B.original ? B.original.id : '' }).then(function (r) {
       if (!r.ok) { render('空き', [msg(r.error, 'err'), h('button', { class: 'btn sub', onclick: drawCalendar }, ['← 日・時間帯を選び直す'])]); return; }
-      B.cands = r.rows || []; B.pick = -1;
+      B.cands = r.rows || []; B.pick = -1; B.lineBands = r.lineBands || [];
       if (r.student) S.current = r.student;
       drawCandidates();
     });
@@ -967,13 +998,19 @@
         h('label', { class: 'online-opt small', onclick: function (e) { e.stopPropagation(); } }, [cb, ' オンラインで受ける']),
       ]);
     });
-    var head = B.cands.length
-      ? h('p', {}, [dayLabel + ' の ' + bandLabel + ' の空きから、おすすめ順に ' + B.cands.length + ' 件です。1 つ選んでください。'])
-      : msg(dayLabel + ' の ' + bandLabel + ' には空きがありません。別の日か時間帯を選ぶか、LINE でご相談ください。', 'warn');
+    // LINE のメッセージで受け付ける時間帯（2026-12-10）：選んだ時間帯が全部そうなら、その文だけ。一部なら、取れるほうの候補の下に出す
+    var lb = (B.lineBands || []).filter(function (x) { return B.wishBands.indexOf(x) >= 0; });
+    var openLabel = B.wishBands.filter(function (x) { return lb.indexOf(x) < 0; }).join('・');
+    var allLine = lb.length && lb.length === B.wishBands.length;
+    var head = allLine ? msg(dayLabel + ' の ' + bandLabel + '：' + LINE_ONLY, 'info')
+      : B.cands.length
+      ? h('p', {}, [dayLabel + ' の ' + openLabel + ' の空きから、おすすめ順に ' + B.cands.length + ' 件です。1 つ選んでください。'])
+      : msg(dayLabel + ' の ' + openLabel + ' には空きがありません。別の日か時間帯を選ぶか、LINE でご相談ください。', 'warn');
     var body = [
       h('button', { class: 'btn ghost', style: 'text-align:left;padding:4px 0', onclick: drawCalendar }, ['← 日・時間帯を選び直す']),
       head,
     ].concat(cards).concat([
+      (lb.length && !allLine) ? msg('「' + lb.join('・') + '」：' + LINE_ONLY, 'info') : null,
       h('p', { class: 'muted small' }, ['ご希望の時間がない場合は、この LINE のトークでご相談ください。']),   // 常に出す（社長）
     ]);
     render(B.mode === '振替' ? '振替先：' + dayLabel + ' の空き' : dayLabel + ' の空き', body, [
