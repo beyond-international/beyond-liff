@@ -283,7 +283,7 @@ function tnReason_(ev, weekAlreadyUsed) {
  * 11章（2026-12-10）：settings.noGaps なら、虫食いを作る時刻（tnWastes_）は候補にしない。空きの端にくっつく時刻は必ず残る。
  * 戻り値：[{ date, teacherId, store, start, end, slotStart, slotEnd, reason }]（おすすめ順）
  */
-function tnTopCandidates(input, date, bands, limit) {
+function tnTopRanked(input, date, bands, limit) {
   var inp = {};
   for (var k in input) inp[k] = input[k];
   inp.wishDates = [date]; inp.wishBands = bands || [];
@@ -311,6 +311,21 @@ function tnTopCandidates(input, date, bands, limit) {
 }
 
 /**
+ * 画面に出す候補（2026-12-10 にん）：おすすめ順で選んだ limit 件（tnTopRanked）を、**時間の早い順**に並べて返す。
+ * 同じ時刻は先生の名前順（名前がなければ ID 順）。選び方は変えない（候補が limit 件より多いときに、良い時刻を残すため）。
+ * 虫食いになる時刻が出なくなったので、良い時刻を上に寄せるより、時間順のほうが分かりやすい
+ */
+function tnTopCandidates(input, date, bands, limit) {
+  var name = {};
+  (input.teachers || []).forEach(function (t) { name[t.id] = t.name || t.id; });
+  return tnTopRanked(input, date, bands, limit).sort(function (a, b) {
+    if (a.start !== b.start) return a.start - b.start;
+    var x = name[a.teacherId] || a.teacherId, y = name[b.teacherId] || b.teacherId;
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+}
+
+/**
  * 8章：確定時の再チェック。
  * 戻り値 { ok, limitShort: bool, limit, failed: [{ index, why }] }
  */
@@ -330,6 +345,6 @@ function tnRecheck(input, rows) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnWastes_: tnWastes_,
+    tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopRanked: tnTopRanked, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnWastes_: tnWastes_,
   };
 }
