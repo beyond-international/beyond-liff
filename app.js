@@ -499,6 +499,21 @@
   }
   function deadlineLong(dt) { var d = new Date(dt.replace(' ', 'T')); return (d.getMonth() + 1) + '月' + d.getDate() + '日（' + WD[d.getDay()] + '）' + hm(d.getHours() * 60 + d.getMinutes()); }
   function goHome() { S.book = null; screenHome(); }
+  /**
+   * 予約できる先生が 1 人も出せないとき。翌月分の受付がまだなら（受付中の月が今月だけ）、いつから受け付けるかを出して、ホームへ戻れるようにする。
+   * 受付を始める前の初回登録の期間（2026-12-12〜14）は今月の枠がなく、全員がここに来る（2026-12-11 にん）
+   */
+  function screenNoTeachers(r) {
+    S.book = null;
+    var ms = r.months || [];
+    if (ms.length !== 1 || !r.releaseDay) return screenError('ご予約いただける先生の出勤がありません。お問い合わせください。', true, 'レッスン予約');
+    var rel = ms[0] + '-' + ('0' + r.releaseDay).slice(-2);
+    render('レッスン予約', [
+      msg('今月は、画面から予約できる日がありません。' + dispMonth(addMonths(ms[0], 1)) + '分の予約は ' + dispDateLong(rel) + ' ' + String(r.releaseTime || '').replace(/^0/, '') + ' から受け付けます。', 'info'),
+      h('button', { class: 'btn sub', onclick: goHome }, ['ホームへ戻る']),
+      contactLine(),
+    ]);
+  }
   /** ホームの「レッスンを予約する」。前回の先生一覧が端末にあれば先に出し、最新の一覧が届いたら差し替える（p=book で開いたときと同じ速さ） */
   function goBook() {
     var id = S.current.id, c = null;
@@ -509,7 +524,7 @@
     drawTeachers();
     api('teachers', { studentId: id, originalId: '' }).then(function (r) {
       if (!r.ok) { S.book = null; return screenError(r.error, r.code === 'status', 'レッスン予約'); }
-      if (!r.teachers.length) { S.book = null; return screenError('ご予約いただける先生の出勤がありません。お問い合わせください。', true, 'レッスン予約'); }
+      if (!r.teachers.length) return screenNoTeachers(r);
       settleProvisional(r);
     });
   }
@@ -644,7 +659,7 @@
     if (!pre) busy(B.mode === '振替' ? '振替：先生を選ぶ' : 'レッスン予約', '読み込み中…');
     (pre ? Promise.resolve(pre) : api('teachers', { studentId: S.current.id, originalId: B.original ? B.original.id : '' })).then(function (r) {
       if (!r.ok) return screenError(r.error, r.code === 'status', 'レッスン予約');
-      if (!r.teachers.length) return screenError('ご予約いただける先生の出勤がありません。お問い合わせください。');
+      if (!r.teachers.length) return screenNoTeachers(r);
       applyTeachers(r);
       drawTeachers();
       prefetchCalendar();
