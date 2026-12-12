@@ -196,14 +196,18 @@ function tnLineBands(input, date, bands) {
  * 「空きの端にくっつけて入れたとき」と比べて、あとから入れられるレッスンの数が減るなら true。
  * 数え方：残った時間に 45 分が何本・60 分が何本入るか（settings.fillMinutes）を、長さごとに比べる。
  * 例：16:00〜18:00 の空きに 45 分 → 16:00・16:15・17:00・17:15 は出す、16:30・16:45 は出さない（60 分が入らなくなる）
+ * 2026-12-12 社長：その先生のその日に予約が 1 件もない日は、この決まりを掛けない（全部出す）。
+ *   出勤 10:00〜21:00 で予約のない日に、60 分の方の 15:00 が出なかったため（前後が 5 時間ずつになり、45 分が 1 本減る、と数えていた）
  */
 function tnWastes_(input, c) {
-  var blocking = tnBlockingStates_(input), gS = c.slotStart, gE = c.slotEnd;
+  var blocking = tnBlockingStates_(input), gS = c.slotStart, gE = c.slotEnd, any = false;
   input.bookings.forEach(function (b) {
     if (b.teacherId !== c.teacherId || b.date !== c.date || blocking.indexOf(b.state) < 0 || tnIsOriginal_(input, b)) return;
+    any = true;
     if (b.end <= c.start && b.end > gS) gS = b.end;
     if (b.start >= c.end && b.start < gE) gE = b.start;
   });
+  if (!any) return false;
   var left = c.start - gS, right = gE - c.end, rest = left + right;
   var units = (input.settings.fillMinutes && input.settings.fillMinutes.length) ? input.settings.fillMinutes : [45, 60];
   return units.some(function (d) { return Math.floor(left / d) + Math.floor(right / d) < Math.floor(rest / d); });
