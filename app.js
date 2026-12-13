@@ -458,6 +458,11 @@
     var p = r.thisMonth.split('-'), rel = p[0] + '-' + p[1] + '-' + ('0' + r.releaseDay).slice(-2);
     return msg(dispMonth(r.nextMonth) + '分の予約は ' + dispDateLong(rel) + ' ' + r.releaseTime.replace(/^0/, '') + ' から受け付けます', 'info');
   }
+  /** 始まりの時期だけの案内（2026-12-13 にん）：これまでの振替の残りは 0 回から始まるので、残りのある方に知らせてもらう。2027-01-31 まで出す（日付が来たら出なくなる） */
+  function carryNote() {
+    if (todayYmd() > '2027-01-31') return null;
+    return h('p', { class: 'muted small', style: 'margin:-2px 2px 12px' }, ['これまでの振替の残りがある方は、LINE のメッセージでお知らせください（確認のうえ、回数を追加します）。']);
+  }
   function screenHome(pre) {
     S.page = 'home';
     if (!pre) busy('ホーム', '読み込み中…');
@@ -471,6 +476,7 @@
         pendingNote(),
         recentWho(r),
         h('div', { class: 'card counts' }, countRows(r)),
+        carryNote(),
         h('button', { class: 'btn big', onclick: goBook }, [h('span', { class: 'ic', html: ICON.calPlus }), h('span', { class: 'lbl' }, ['レッスンを予約する']), h('span', { class: 'ic', html: ICON.chev })]),
         h('button', { class: 'btn sub big', onclick: goList }, [h('span', { class: 'ic', html: ICON.cal }), h('span', { class: 'lbl' }, ['予約の確認・振替']), h('span', { class: 'ic', html: ICON.chev })]),
         h('h3', { class: 'sec' }, ['これからの予約']),
