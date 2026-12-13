@@ -441,7 +441,7 @@
     var s = r.student, thisM = r.thisMonth, nextM = r.nextMonth, mc = Number(s.monthlyCount || 0), adv = Number(s.advance || 0);
     var thisLabel = dispMonth(thisM), nextLabel = dispMonth(nextM), eom = Number(thisM.split('-')[1]) + '/' + lastDayOf(thisM);
     var rows = [h('div', { class: 'cnt' }, [h('span', { class: 'm' }, [thisLabel]), h('span', { class: 'n' }, ['あと ', h('b', {}, [String(s.remaining)]), ' 回'])]),
-      h('div', { class: 'muted small' }, ['（' + eom + 'まで' + (s.remaining > 0 ? '。使わなかった分は' + nextLabel + 'へ' : '') + '）'])];
+      startNote(r) || h('div', { class: 'muted small' }, ['（' + eom + 'まで' + (s.remaining > 0 ? '。使わなかった分は' + nextLabel + 'へ' : '') + '）'])];
     if (r.nextOpen) {
       var n = Math.max(0, mc - adv);
       var note = adv > mc ? '（' + nextLabel + '分' + mc + '回と、' + thisLabel + 'の残りから ' + (adv - mc) + ' 回を予約済み）'
@@ -451,6 +451,23 @@
       rows.push(h('div', { class: 'muted small' }, [note]));
     }
     return rows;
+  }
+  /**
+   * 始まりの月（2026年12月）だけの説明（2026-12-13 にん）：12月の残りは、12月のレッスンには LINE のメッセージで、1月のレッスンにはこの画面で使う。
+   * 12月の日はこの画面から予約できないので、「12月 あと n 回」だけだと使い方が分からないため。残りが 0 回の方と、1月からは出さない（いつもの一行に戻る）
+   */
+  function startNote(r) {
+    if (r.thisMonth !== '2026-12' || !(r.student.remaining > 0)) return null;
+    var next = dispMonth(r.nextMonth), from = '';
+    if (!r.nextOpen && r.releaseDay) {
+      var p = r.thisMonth.split('-');
+      from = dispDateLong(p[0] + '-' + p[1] + '-' + ('0' + r.releaseDay).slice(-2)) + ' ' + String(r.releaseTime || '').replace(/^0/, '') + ' から、';
+    }
+    return h('div', { class: 'muted small' }, [
+      h('div', {}, ['・' + dispMonth(r.thisMonth) + 'のレッスンに使うとき：これまでどおり、LINE のメッセージでご連絡ください。']),
+      h('div', {}, ['・' + next + 'のレッスンに使うとき：' + from + 'この画面の予約で使用できます。']),
+      h('div', {}, ['使わなかった分は、' + next + 'に繰り越されます。']),
+    ]);
   }
   /** 解禁前の一行：「12月分の予約は 11月15日（日）9:00 から受け付けます」（設定の解禁日・時刻から） */
   function releaseNote(r) {
