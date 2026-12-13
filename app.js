@@ -353,8 +353,8 @@
     var field = function (label, el, hint) { return h('div', { class: 'field' }, [h('label', {}, [label]), el, hint ? h('div', { class: 'muted small' }, [hint]) : null]); };
     render(replaces ? '入力し直す' : additional ? 'もう1人登録する' : 'はじめてのご利用', [
       h('p', {}, ['生徒さんの情報を入力してください' + (additional || replaces ? '' : '（初回のみ）') + '。']),
-      // 2026-12-13 にん：登録の要らない方（グループのみ・その都度お支払い・退会）が登録して確認待ちになるのを減らす。はじめての登録のときだけ出す
-      additional || replaces ? null : h('div', { class: 'msg info' }, [h('b', {}, ['次の方は、登録は不要です。']), '\n・グループレッスンのみの方\n・その都度お支払いの方（月謝でない方）\n・退会された方\nご用の際は、これまでどおり LINE のメッセージでご連絡ください。']),
+      // 2026-12-13 にん：登録の要らない方（グループのみ・退会）が登録して確認待ちになるのを減らす。はじめての登録のときだけ出す（書く方の範囲は docs/screen-line.md）
+      additional || replaces ? null : h('div', { class: 'msg info' }, [h('b', {}, ['次の方は、登録は不要です。']), '\n・グループレッスンのみの方\n・退会された方\nご用の際は、これまでどおり LINE のメッセージでご連絡ください。']),
       note0 ? msg(note0, 'warn') : null,
       h('div', { class: 'row2' }, [field('お名前（姓）', family), field('お名前（名）', givenEl)]),
       h('div', { class: 'muted small', style: 'margin:-8px 0 12px' }, ['ローマ字でもカナでも大丈夫です']),
