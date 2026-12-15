@@ -302,13 +302,14 @@ function tnReason_(ev, weekAlreadyUsed) {
  * 間引き（Q-M にん承認）：同じ先生では、開始がコースの長さ以上離れた候補だけを採る（15:00 を採ったら 15:15・15:30 は飛ばし、15:45 は採る）。
  * 先生が 2 人以上なら、先生ごとの最良を先に 1 件ずつ出してから残りを並べる。limit に満たなければ、飛ばした候補を順に足す。
  * 11章（2026-12-10）：settings.noGaps なら、虫食いを作る時刻（tnWastes_）は候補にしない。空きの端にくっつく時刻は必ず残る。
+ * 12章（2026-12-16 社長）：いまの運用は noGaps＝OFF・limit＝0（settings.maxCandidates）＝空いている時刻を全部出す。
  * 戻り値：[{ date, teacherId, store, start, end, slotStart, slotEnd, reason }]（おすすめ順）
  */
 function tnTopRanked(input, date, bands, limit) {
   var inp = {};
   for (var k in input) inp[k] = input[k];
   inp.wishDates = [date]; inp.wishBands = bands || [];
-  var n = limit || 6;
+  var n = limit === 0 ? Infinity : (limit || 6);   // 0＝件数の上限なし（2026-12-16 社長：空いている時刻を全部出す。12章）
   var cands = tnCandidates(inp, [date]);
   if (inp.settings.noGaps) cands = cands.filter(function (c) { return !tnWastes_(inp, c); });
   cands.forEach(function (c) { c.ev = tnEvaluate_(inp, c, []); });

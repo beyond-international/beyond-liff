@@ -147,12 +147,16 @@ h3.sec { margin: 18px 0 8px; font-size: 19px; }
 .sec-title .muted { font-weight: 400; margin-left: 4px; }
 .chip.band .sub { display: block; font-size: 10px; opacity: .8; line-height: 1.1; }
 .chip.band { text-align: center; padding: 5px 12px; }
-.card.cand { cursor: pointer; border-width: 1.5px; }
-.card.cand.sel { box-shadow: 0 0 0 1px var(--blue) inset; }
-.card.cand .when { font-weight: 700; font-size: 17px; }
-.card.cand .why { font-size: 12px; color: var(--blue); }
-.card.cand .online-opt { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); cursor: pointer; }
-.card.cand .online-opt input { width: 18px; height: 18px; }
+/* 空いている時刻の一覧（2026-12-16。先生ごとに、始まりの時刻のボタン） */
+.card.times { padding: 10px 12px 12px; }
+.card.times .tname { font-weight: 700; font-size: 16px; margin-bottom: 8px; }
+.card.times .tname .small { font-weight: 400; }
+.tgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tbtn { min-height: 44px; padding: 0; border: 1.5px solid #c9d1d9; border-radius: 8px; background: #fff; color: var(--ink); font-size: 16px; font-weight: 700; font-family: inherit; cursor: pointer; }
+.tbtn.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.online-opt { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; padding: 6px 0; color: var(--ink); cursor: pointer; }
+.online-opt input { width: 20px; height: 20px; }
+.footer .picked { text-align: center; font-weight: 700; margin-bottom: 6px; }
 
 /* 開発用（練習用）の印（2026-12-09。運営の画面と同じ黄色の縞） */
 .devbar { background: repeating-linear-gradient(45deg, #ffd24d, #ffd24d 14px, #ffe38a 14px, #ffe38a 28px); color: #4a3200; font-weight: 700; font-size: 12px; text-align: center; padding: 4px 10px; border-bottom: 2px solid #c98a00; }

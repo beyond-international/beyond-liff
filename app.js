@@ -823,7 +823,7 @@
       var input = planInput(Object.assign({}, p, { wishDates: [p.date], wishBands: (p.bands || []).slice(0, 1) }));
       var pre = tnPrecheck(input);
       if (pre) return { ok: false, code: pre.code, error: pre.message };
-      return { ok: true, rows: tnTopCandidates(input, String(p.date), (p.bands || []).slice(0, 1), 6).map(planRow), lineBands: tnLineBands(input, String(p.date), (p.bands || []).slice(0, 1)), student: S.current };
+      return { ok: true, rows: tnTopCandidates(input, String(p.date), (p.bands || []).slice(0, 1), input.settings.maxCandidates).map(planRow), lineBands: tnLineBands(input, String(p.date), (p.bands || []).slice(0, 1)), student: S.current };
     },
   };
   /** 端末の中で計算できればそうする。できなければ（材料がない・古い・計算で例外）GAS に聞く */
@@ -1034,7 +1034,7 @@
     ]);
   }
 
-  /** 画面④：候補（おすすめ順に 6 件まで。docs/screen-line.md 8.3）。端末内で計算（planApi）。候補が 0 件でも画面は出す */
+  /** 画面④：空いている時刻（2026-12-16 から全部。件数は設定「提案_候補の最大件数」。docs/screen-line.md 8.3）。端末内で計算（planApi）。候補が 0 件でも画面は出す */
   function screenCandidates() {
     var B = S.book;
     busy(B.mode === '振替' ? '振替先の空き' : '空き', '空きを探しています…');
@@ -1047,39 +1047,50 @@
   }
   function drawCandidates() {
     var B = S.book, dayLabel = dispDate(B.wishDate), bandLabel = B.wishBands.join('・');
-    var cards = B.cands.map(function (c, i) {
-      var on = B.pick === i;
-      var cb = h('input', { type: 'checkbox', checked: B.online, onclick: function (e) { e.stopPropagation(); B.online = !B.online; drawCandidates(); } });
-      return h('div', { class: 'card cand' + (on ? ' sel' : ''), onclick: function () { B.pick = on ? -1 : i; drawCandidates(); } }, [
-        h('div', { class: 'row' }, [
-          h('div', { class: 'check' }, [on ? '✓' : '']),
-          h('div', { class: 'grow' }, [
-            h('div', { class: 'when' }, [hm(c.start) + '〜' + hm(c.end)]),
-            h('div', { class: 'muted small' }, [c.teacherName + '先生・' + (B.online ? 'オンライン' : c.store)]),
-            c.reason ? h('div', { class: 'why' }, [c.reason]) : null,
-          ]),
-        ]),
-        h('label', { class: 'online-opt small', onclick: function (e) { e.stopPropagation(); } }, [cb, ' オンラインで受ける']),
-      ]);
+    // 先生ごとに、空いている時刻を小さいボタンで並べる（2026-12-16 社長：全部の時刻を出す。件数が多いのでカードはやめた）。
+    // 押したときは描き直さない（長い一覧で、画面がいちばん上へ戻らないように）
+    var btns = [], groups = [], byId = {};
+    B.cands.forEach(function (c, i) {
+      if (!byId[c.teacherId]) { byId[c.teacherId] = { c: c, items: [] }; groups.push(byId[c.teacherId]); }
+      var b = h('button', { class: 'tbtn', type: 'button', 'aria-label': c.teacherName + '先生 ' + hm(c.start) + '〜' + hm(c.end), onclick: function () { B.pick = B.pick === i ? -1 : i; paint(); } }, [hm(c.start)]);
+      btns[i] = b; byId[c.teacherId].items.push(b);
     });
+    var order = {};
+    (B.teachers || []).forEach(function (t, i) { order[t.id] = i; });   // 先生の並びは、先生を選ぶ画面と同じ
+    groups.sort(function (x, y) { return (order[x.c.teacherId] || 0) - (order[y.c.teacherId] || 0); });
+    var picked = h('div', { class: 'picked' }, []);
+    var go = h('button', { class: 'btn', onclick: screenConfirm }, [B.mode === '振替' ? 'この時間に振り替える' : 'この時間で予約する']);
+    var paint = function () {
+      var c = B.cands[B.pick];
+      btns.forEach(function (b, i) { b.classList.toggle('on', i === B.pick); b.setAttribute('aria-pressed', i === B.pick ? 'true' : 'false'); });
+      picked.textContent = c ? c.teacherName + '先生　' + hm(c.start) + '〜' + hm(c.end) + (B.online ? '（オンライン）' : '') : '時間を 1 つ選んでください';
+      go.disabled = !c;
+      fitFooter();
+    };
     // LINE のメッセージで受け付ける時間帯（2026-12-10）：選んだ時間帯が全部そうなら、その文だけ。一部なら、取れるほうの候補の下に出す
     var lb = (B.lineBands || []).filter(function (x) { return B.wishBands.indexOf(x) >= 0; });
     var openLabel = B.wishBands.filter(function (x) { return lb.indexOf(x) < 0; }).join('・');
     var allLine = lb.length && lb.length === B.wishBands.length;
+    var first = B.cands[0];
     var head = allLine ? msg(dayLabel + ' の ' + bandLabel + '：' + LINE_ONLY, 'info')
-      : B.cands.length
-      ? h('p', {}, [dayLabel + ' の ' + openLabel + ' の空きから、おすすめ順に ' + B.cands.length + ' 件です。1 つ選んでください。'])
+      : first
+      ? h('p', {}, [dayLabel + ' の ' + openLabel + ' で、空いている時間です（1 回 ' + (first.end - first.start) + ' 分）。始まりの時間を 1 つ選んでください。'])
       : msg(dayLabel + ' の ' + openLabel + ' には空きがありません。別の日か時間帯を選ぶか、LINE でご相談ください。', 'warn');
+    var online = first ? h('label', { class: 'online-opt' }, [h('input', { type: 'checkbox', checked: B.online, onchange: function (e) { B.online = e.target.checked; paint(); } }), ' オンラインで受ける']) : null;
     var body = [
       h('button', { class: 'btn ghost', style: 'text-align:left;padding:4px 0', onclick: drawCalendar }, ['← 日・時間帯を選び直す']),
-      head,
-    ].concat(cards).concat([
+      head, online,
+    ].concat(groups.map(function (g) {
+      return h('div', { class: 'card times' }, [
+        h('div', { class: 'tname' }, [g.c.teacherName + '先生', h('span', { class: 'muted small' }, ['　' + g.c.store])]),
+        h('div', { class: 'tgrid' }, g.items),
+      ]);
+    })).concat([
       (lb.length && !allLine) ? msg('「' + lb.join('・') + '」：' + LINE_ONLY, 'info') : null,
       h('p', { class: 'muted small' }, ['ご希望の時間がない場合は、この LINE のトークでご相談ください。']),   // 常に出す（社長）
     ]);
-    render(B.mode === '振替' ? '振替先：' + dayLabel + ' の空き' : dayLabel + ' の空き', body, [
-      h('button', { class: 'btn', disabled: B.pick < 0, onclick: screenConfirm }, [B.mode === '振替' ? 'この時間に振り替える' : 'この時間で予約する']),
-    ]);
+    render(B.mode === '振替' ? '振替先：' + dayLabel + ' の空き' : dayLabel + ' の空き', body, first ? [picked, go] : [go]);
+    paint();
   }
 
   /** 画面⑤：確認（1 件）。docs/screen-line.md 8.4 */
