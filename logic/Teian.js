@@ -19,7 +19,8 @@
  *               absentFreesSlot, spreadWeekly, gapFirst, earlyFirst,
  *               travel: { '店舗A|店舗B': 分 },    店舗間の移動時間（2026-09-25。ない組は 0）
  *               selfHours: { '月': [開始分, 終了分], …, '日': null },   生徒さんが画面から予約できる時間（2026-12-10。11章）。ない＝制限なし。曜日がない・null＝その曜日は画面から取れない
- *               noGaps: bool, fillMinutes: [45, 60] }   虫食いを作る時刻を出さない（2026-12-10。11章）
+ *               noGaps: bool, fillMinutes: [45, 60],   虫食いを作る時刻を出さない（2026-12-10。11章）
+ *               showStepMinutes }   画面に出す刻み（分）。0・なし＝絞らない（2026-12-16。12.1）
  */
 
 var TN_WEEK_ = ['日', '月', '火', '水', '木', '金', '土'];
@@ -303,6 +304,7 @@ function tnReason_(ev, weekAlreadyUsed) {
  * 先生が 2 人以上なら、先生ごとの最良を先に 1 件ずつ出してから残りを並べる。limit に満たなければ、飛ばした候補を順に足す。
  * 11章（2026-12-10）：settings.noGaps なら、虫食いを作る時刻（tnWastes_）は候補にしない。空きの端にくっつく時刻は必ず残る。
  * 12章（2026-12-16 社長）：いまの運用は noGaps＝OFF・limit＝0（settings.maxCandidates）＝空いている時刻を全部出す。
+ * 12.1（2026-12-16 にん）：settings.showStepMinutes が正なら、画面に出す時刻を絞る（tnShowStep_）。
  * 戻り値：[{ date, teacherId, store, start, end, slotStart, slotEnd, reason }]（おすすめ順）
  */
 function tnTopRanked(input, date, bands, limit) {
@@ -313,6 +315,7 @@ function tnTopRanked(input, date, bands, limit) {
   var cands = tnCandidates(inp, [date]);
   if (inp.settings.noGaps) cands = cands.filter(function (c) { return !tnWastes_(inp, c); });
   cands.forEach(function (c) { c.ev = tnEvaluate_(inp, c, []); });
+  cands = tnShowStep_(inp, cands);
   cands.sort(function (a, b) { return tnCompare_(a, b, inp.settings, false); });
   var gap = inp.student.courseMinutes || 45;
   var picked = [], skipped = [], seen = {};
@@ -330,6 +333,23 @@ function tnTopRanked(input, date, bands, limit) {
     return { date: c.date, teacherId: c.teacherId, store: c.store, start: c.start, end: c.end, slotStart: c.slotStart, slotEnd: c.slotEnd,
       reason: tnReason_(c.ev, false), fromWish: true, changed: false };
   });
+}
+
+/**
+ * 12.1（2026-12-16 にん）：画面に出す時刻の絞り込み。cands には ev（tnEvaluate_）が付いていること。
+ * settings.showStepMinutes が正のときだけ、次のどちらかに当たる時刻を残す（0・未設定＝絞らない）
+ *   - 時計の刻みに乗る時刻（0 時から数えて showStepMinutes の倍数。出勤の始まりからではない）
+ *   - 先生の予約か出勤の端にすきまなく接する時刻（ev.conn > 0。振替の元の予約は数えない）
+ * その先生・その時間帯（tnBand_）で 1 つも残らないときは、その先生・その時間帯の候補を全部残す（空きがあるのに何も出ない、を防ぐ）。
+ * 確定の再チェック（tnRecheck）と空き状況の ○△ には掛けない（画面に出す数を減らすだけ）
+ */
+function tnShowStep_(input, cands) {
+  var step = Number(input.settings.showStepMinutes) || 0;
+  if (step <= 0) return cands;
+  var keep = function (c) { return c.start % step === 0 || (c.ev && c.ev.conn > 0); };
+  var hit = {};   // 先生・時間帯ごとに、残る時刻が 1 つでもあるか
+  cands.forEach(function (c) { if (keep(c)) hit[c.teacherId + '|' + c.date + '|' + tnBand_(c.start)] = true; });
+  return cands.filter(function (c) { return keep(c) || !hit[c.teacherId + '|' + c.date + '|' + tnBand_(c.start)]; });
 }
 
 /**
@@ -369,7 +389,7 @@ function tnRecheck(input, rows) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopRanked: tnTopRanked, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnWastes_: tnWastes_,
+    tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopRanked: tnTopRanked, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnWastes_: tnWastes_, tnShowStep_: tnShowStep_,
     TN_NO_SELF_MSG: TN_NO_SELF_MSG, TN_HIDE_COUNT_MSG: TN_HIDE_COUNT_MSG,
   };
 }
