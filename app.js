@@ -709,6 +709,7 @@
   function applyTeachers(r) {
     var B = S.book;
     B.teachers = r.teachers; B.months = r.months; B.releaseDay = r.releaseDay; B.releaseTime = r.releaseTime;
+    B.originalNoSelf = r.originalNoSelf || null;   // 振替の元の先生が「生徒さんの画面に出さない」先生（2026-12-15）。その先生は選ばずに始め、案内を 1 行出す
     if (!B.month) {
       B.month = B.original ? B.original.date.substring(0, 7) : r.months[0];
       // 今月の回数を使い切っていて、来月の受付が始まっているなら、最初から来月を開く（2026-09-20 にん決定）。
@@ -896,6 +897,7 @@
       ]), t.message ? h('div', { class: 'quote' }, ['「' + t.message + '」']) : null]));
     });
     var body = [h('div', { class: 'row', style: 'gap:8px;margin:2px 0 4px' }, [h('h2', { class: 'h2' }, ['先生を選ぶ']), h('span', { class: 'pill' }, ['複数選択可'])]), h('p', { class: 'muted', style: 'margin:0 0 12px' }, ['選んだ先生の空き日程を表示します。'])].concat(cards);
+    if (B.mode === '振替' && B.originalNoSelf) body.unshift(msg(B.originalNoSelf.name + '先生の別の時間をご希望のときは、LINE のメッセージでご連絡ください。', 'info'));
     if (B.mode === '振替') body.unshift(msg('振替：' + dispDate(B.original.date) + ' ' + hm(B.original.start) + ' ' + B.original.teacherName + '先生 の予約を別の日時に動かします', 'info'));
     var n = B.teacherIds.length;
     render(B.mode === '振替' ? '振替：先生を選ぶ' : 'レッスン予約', body, [

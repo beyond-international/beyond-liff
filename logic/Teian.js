@@ -6,7 +6,7 @@
  *   student: { id, store, course, courseMinutes, monthlyCount, remaining, advance, grantedMonth,
  *              ngWeekdays:[], timebands:[], status, requestKind, applyMonth }
  *   teacherIds: [選んだ先生ID]
- *   teachers: [{ id, active, courses:[], stores:[] }]
+ *   teachers: [{ id, active, courses:[], stores:[], noSelf }]   noSelf＝生徒さんの画面に出さない先生（2026-12-15。予約は事務が入れる）
  *   wishDates: ['yyyy-MM-dd']      画面③でタップした日（2026-10-21 から 1 日だけ。10章）
  *   wishBands: ['午前'|'午後'|'夕方'|'夜']  空＝制限なし（4 区分：〜13:00／13:00〜16:00／16:00〜18:00／18:00〜。2026-12-10 に午前と午後の境を 12:00 → 13:00。1〜2 つ）
  *   targetMonth: 'yyyy-MM'
@@ -77,16 +77,30 @@ function tnPrecheck(input) {
   var ok = tnEligibleTeachers_(input).some(function (t) {
     return input.slots.some(function (sl) { return sl.teacherId === t.id && tnSlotFits_(sl, s) && sl.date.substring(0, 7) === input.targetMonth; });
   });
+  if (!ok && tnPickedNoSelf_(input)) return { code: 'teacher', message: TN_NO_SELF_MSG };   // 選んだ先生が「生徒さんの画面に出さない」先生だけ（2026-12-15）
   if (!ok) return { code: 'teacher', message: '選んだ先生はこの月に出勤がありません' };
   return null;
 }
 
-/** 3.1：使える先生 */
+/**
+ * 3.1：使える先生。
+ * 2026-12-15（社長）：noSelf（生徒さんの画面に出さない先生＝固定・クラスだけの先生）は、生徒さんの候補・空き状況・確定・振替の行き先から外す。
+ * 固定枠の自動予約（Daily.js）と運営の操作（admin.mjs）はこの関数を通らないので、印は効かない
+ */
 function tnEligibleTeachers_(input) {
   var s = input.student;
   return input.teachers.filter(function (t) {
-    return input.teacherIds.indexOf(t.id) >= 0 && t.active && t.courses.indexOf(s.course) >= 0 && t.stores.indexOf(s.store) >= 0;
+    return input.teacherIds.indexOf(t.id) >= 0 && t.active && !t.noSelf && t.courses.indexOf(s.course) >= 0 && t.stores.indexOf(s.store) >= 0;
   });
+}
+var TN_NO_SELF_MSG = 'この先生のレッスンは、LINE のメッセージでご予約ください';
+/** 先生に noSelf の印があるか（2026-12-15） */
+function tnNoSelf_(input, teacherId) {
+  return (input.teachers || []).some(function (t) { return t.id === teacherId && !!t.noSelf; });
+}
+/** 選んだ先生（teacherIds）の中に noSelf の先生がいるか */
+function tnPickedNoSelf_(input) {
+  return (input.teacherIds || []).some(function (id) { return tnNoSelf_(input, id); });
 }
 
 /** 2章：提案回数 N */
@@ -341,7 +355,9 @@ function tnRecheck(input, rows) {
     var inSlot = input.slots.some(function (sl) {
       return sl.date === r.date && sl.teacherId === r.teacherId && sl.start <= r.start && r.end <= sl.end;
     });
-    var why = inSlot ? (tnRejectBasic_(input, r) || tnRejectSelf_(input, r)) : '出勤時間外';   // 画面から予約できる時間（11章）は、確定のときにも見る
+    // 生徒さんの画面に出さない先生（2026-12-15）は、確定・振替の行き先にしない（通信を手で組み立てたときだけ届く）
+    var why = tnNoSelf_(input, r.teacherId) ? '画面に出さない先生'
+      : inSlot ? (tnRejectBasic_(input, r) || tnRejectSelf_(input, r)) : '出勤時間外';   // 画面から予約できる時間（11章）は、確定のときにも見る
     if (why) failed.push({ index: i, why: why });
   });
   return { ok: !limitShort && !failed.length, limitShort: limitShort, limit: limit, failed: failed };
@@ -350,5 +366,6 @@ function tnRecheck(input, rows) {
 if (typeof module !== 'undefined') {
   module.exports = {
     tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopRanked: tnTopRanked, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnWastes_: tnWastes_,
+    TN_NO_SELF_MSG: TN_NO_SELF_MSG,
   };
 }
