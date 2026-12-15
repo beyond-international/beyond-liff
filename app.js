@@ -151,10 +151,25 @@
       h('div', { class: 'hl' }, [h('div', { class: 'title' }, [title]), who]),
       (S.current && !(opts && opts.noWho)) ? h('button', { class: 'menu-btn', onclick: showMenu, 'aria-label': 'メニュー' }, [h('span', { class: 'ic', html: ICON.menu }), 'メニュー']) : null,
     ]));
-    app.appendChild(h('div', { class: 'body' }, bodyEls));
-    if (footerEls && footerEls.length) app.appendChild(h('div', { class: 'footer' }, footerEls));
+    var bodyEl = h('div', { class: 'body' }, bodyEls), footEl = null;
+    app.appendChild(bodyEl);
+    if (footerEls && footerEls.length) { footEl = h('div', { class: 'footer' }, footerEls); app.appendChild(footEl); }
+    fitFooter.body = bodyEl; fitFooter.foot = footEl;
+    fitFooter();
     window.scrollTo(0, 0);
   }
+  /**
+   * 下に固定したボタンの帯（.footer）の高さぶん、本文の下を空ける（2026-12-15）。
+   * それまでは本文の下の余白が 90px の決め打ちで、帯のほうが高い画面（先生を選ぶ＝選択状況の一行＋ボタン、振替＝ボタン 2 つ、
+   * 下に余白のある機種）では、いちばん下のカードが帯の下に隠れて、そこまでスクロールできなかった
+   */
+  function fitFooter() {
+    var b = fitFooter.body, f = fitFooter.foot;
+    if (!b) return;
+    var hgt = f ? f.offsetHeight : 0;
+    b.style.paddingBottom = hgt ? (hgt + 16) + 'px' : '';
+  }
+  window.addEventListener('resize', fitFooter);
   function msg(text, cls) { return h('div', { class: 'msg ' + (cls || 'info') }, [text]); }
   /** お問い合わせの一行（2026-10-16 社長確認：お問い合わせの画面はやめ、相談は LINE のトークで。ボタンの代わりにこの一行を置く） */
   function contactLine() { return h('p', { class: 'muted small' }, ['ご相談・お問い合わせは、この LINE のトークにメッセージをお送りください。']); }
