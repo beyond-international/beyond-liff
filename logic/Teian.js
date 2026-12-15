@@ -4,7 +4,8 @@
  * 入力 input:
  *   mode: '通常' | '振替'
  *   student: { id, store, course, courseMinutes, monthlyCount, remaining, advance, grantedMonth,
- *              ngWeekdays:[], timebands:[], status, requestKind, applyMonth }
+ *              ngWeekdays:[], timebands:[], status, requestKind, applyMonth, hideCount }
+ *              hideCount＝残り回数を画面に出さない方（2026-12-15）。上限に達したときの文だけ変わる（計算は同じ）
  *   teacherIds: [選んだ先生ID]
  *   teachers: [{ id, active, courses:[], stores:[], noSelf }]   noSelf＝生徒さんの画面に出さない先生（2026-12-15。予約は事務が入れる）
  *   wishDates: ['yyyy-MM-dd']      画面③でタップした日（2026-10-21 から 1 日だけ。10章）
@@ -68,9 +69,9 @@ function tnPrecheck(input) {
     }
   }
 
-  // 3) 上限（振替では見ない）
+  // 3) 上限（振替では見ない）。hideCount（残り回数を画面に出さない方。2026-12-15）には回数の話をせず、LINE のメッセージへ案内する
   if (input.mode !== '振替' && tnLimit_(input.targetMonth, s) <= 0) {
-    return { code: 'limit', message: '今月の回数はすべて予約済みです' };
+    return { code: 'limit', message: s.hideCount ? TN_HIDE_COUNT_MSG : '今月の回数はすべて予約済みです' };
   }
 
   // 4) 先生
@@ -94,6 +95,8 @@ function tnEligibleTeachers_(input) {
   });
 }
 var TN_NO_SELF_MSG = 'この先生のレッスンは、LINE のメッセージでご予約ください';
+/** 上限（月の回数）に達したときの文（hideCount＝残り回数を画面に出さない方。2026-12-15） */
+var TN_HIDE_COUNT_MSG = 'これ以上のご予約は、LINE のメッセージでご連絡ください';
 /** 先生に noSelf の印があるか（2026-12-15） */
 function tnNoSelf_(input, teacherId) {
   return (input.teachers || []).some(function (t) { return t.id === teacherId && !!t.noSelf; });
@@ -366,6 +369,6 @@ function tnRecheck(input, rows) {
 if (typeof module !== 'undefined') {
   module.exports = {
     tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopRanked: tnTopRanked, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnWastes_: tnWastes_,
-    TN_NO_SELF_MSG: TN_NO_SELF_MSG,
+    TN_NO_SELF_MSG: TN_NO_SELF_MSG, TN_HIDE_COUNT_MSG: TN_HIDE_COUNT_MSG,
   };
 }

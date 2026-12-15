@@ -430,12 +430,19 @@
    */
   function kyukaiNote(s) {
     if (!s || s.status !== '休会') return null;
+    var keep = s.hideCount ? '' : '回数は保持されています';   // 残り回数を出さない設定の方には、回数の話をしない（2026-12-15）
     if (s.requestKind === '復帰' && s.applyMonth) {
       var m = Number(String(s.applyMonth).split('-')[1]);
-      return msg('休会中です。' + m + '月から再開予定です（' + m + '月分からご予約できます。回数は保持されています）。', 'info');
+      return msg('休会中です。' + m + '月から再開予定です（' + m + '月分からご予約できます' + (keep ? '。' + keep : '') + '）。', 'info');
     }
-    return msg('休会中です。ご予約は再開後にできます（回数は保持されています）。', 'info');
+    return msg('休会中です。ご予約は再開後にできます' + (keep ? '（' + keep + '）' : '') + '。', 'info');
   }
+  /**
+   * 残り回数を画面に出さない設定の方か（名簿の印。API の student.hideCount。2026-12-15 にん）。
+   * この方には、ホームの残り回数・予約の流れの「あと n 回」・確認の「使う回数」・一覧の回数・履歴の回数調整などを出さない。
+   * 予約の手順と上限の判定（計算）はほかの方と同じ。上限に達したときの文は API・計算の側で変わる
+   */
+  function hideCnt(s) { s = s || S.current; return !!(s && s.hideCount); }
 
   // ---------- ホーム（残り回数＋これからの予約＋ボタン2つ。2026-09-24 にん決定。見た目はにんのホーム案） ----------
   var ICON = {
@@ -507,8 +514,8 @@
         kyukaiNote(s),
         pendingNote(),
         recentWho(r),
-        h('div', { class: 'card counts' }, countRows(r)),
-        carryNote(),
+        hideCnt(s) ? null : h('div', { class: 'card counts' }, countRows(r)),
+        hideCnt(s) ? null : carryNote(),
         h('button', { class: 'btn big', onclick: goBook }, [h('span', { class: 'ic', html: ICON.calPlus }), h('span', { class: 'lbl' }, ['レッスンを予約する']), h('span', { class: 'ic', html: ICON.chev })]),
         h('button', { class: 'btn sub big', onclick: goList }, [h('span', { class: 'ic', html: ICON.cal }), h('span', { class: 'lbl' }, ['予約の確認・振替']), h('span', { class: 'ic', html: ICON.chev })]),
         h('h3', { class: 'sec' }, ['これからの予約']),
@@ -598,7 +605,7 @@
     busy('これまでのレッスン', '読み込み中…');
     api('history', { studentId: S.current.id }).then(function (r) {
       if (!r.ok) return screenError(r.error, true);
-      var list = r.items.map(function (x) {
+      var list = r.items.filter(function (x) { return !(r.hideCount && x.type === 'count'); }).map(function (x) {
         if (x.type === 'count') {
           return h('div', { class: 'card hist count' }, [
             h('div', { class: 'when' }, [dispDateLong(x.date) + '　' + x.kind + ' ' + (x.delta > 0 ? '+' : '') + x.delta + (x.col === '先使い' ? '（先使い）' : '')]),
@@ -644,7 +651,7 @@
       });
       render('予約の確認・振替', [
         kyukaiNote(r.student),
-        h('div', { class: 'muted small', style: 'margin-bottom:8px' }, ['今月あと ' + r.student.remaining + ' 回']),
+        hideCnt(r.student) ? null : h('div', { class: 'muted small', style: 'margin-bottom:8px' }, ['今月あと ' + r.student.remaining + ' 回']),
         items.length ? h('div', {}, items) : h('p', { class: 'muted' }, ['これからの予約はありません。']),
         msg('期限を過ぎたお申し出は、これまでどおりLINEのメッセージでご相談ください。', 'warn'),
       ]);
@@ -654,7 +661,7 @@
 
   function confirmOnline(b) {
     var on = !b.online;
-    sheet(dispDate(b.date) + ' ' + hm(b.start) + ' ' + b.teacherName + '先生 の予約を' + (on ? 'オンラインに変えます' : '対面（' + b.store + '）に戻します') + '。回数は動きません。よろしいですか？', [
+    sheet(dispDate(b.date) + ' ' + hm(b.start) + ' ' + b.teacherName + '先生 の予約を' + (on ? 'オンラインに変えます' : '対面（' + b.store + '）に戻します') + '。' + (hideCnt() ? '' : '回数は動きません。') + 'よろしいですか？', [
       { label: on ? 'オンラインに変える' : '対面に戻す', onclick: function () {
         busy('予約の確認・振替', '変えています…', true);
         api('setOnline', { studentId: S.current.id, bookingId: b.id, online: on }).then(function (r) {
@@ -665,13 +672,13 @@
     ]);
   }
   function confirmCancel(b) {
-    sheet(dispDate(b.date) + ' ' + hm(b.start) + ' ' + b.teacherName + '先生 の予約をキャンセルします。回数は1回戻ります。よろしいですか？', [
+    sheet(dispDate(b.date) + ' ' + hm(b.start) + ' ' + b.teacherName + '先生 の予約をキャンセルします。' + (hideCnt() ? '' : '回数は1回戻ります。') + 'よろしいですか？', [
       { label: 'キャンセルする', danger: true, onclick: function () {
         busy('予約の確認・振替', 'キャンセルしています…', true);
         api('cancel', { studentId: S.current.id, bookingId: b.id }).then(function (r) {
           if (!r.ok) { render('予約の確認・振替', [msg(r.error, 'err'), h('button', { class: 'btn sub', onclick: goList }, ['一覧に戻る'])]); return; }
           S.current = r.student;
-          render('予約の確認・振替', [msg('キャンセルしました。回数は1回戻ります（今月あと ' + r.student.remaining + ' 回）', 'ok'), h('button', { class: 'btn', onclick: goList }, ['一覧に戻る'])]);
+          render('予約の確認・振替', [msg(hideCnt(r.student) ? 'キャンセルしました。' : 'キャンセルしました。回数は1回戻ります（今月あと ' + r.student.remaining + ' 回）', 'ok'), h('button', { class: 'btn', onclick: goList }, ['一覧に戻る'])]);
         });
       } },
     ]);
@@ -743,6 +750,7 @@
    * 内訳は端末内の材料（plan）があるときだけ。なければ回数だけ
    */
   function countLabel(month, limit) {
+    if (hideCnt()) return null;   // 残り回数を出さない設定の方（2026-12-15）
     var B = S.book, pst = B.plan && B.plan.student, isCur = month === B.months[0];
     var head = isCur ? '今月あと ' : dispMonth(month) + 'に使える回数 ';
     if (pst && typeof countBreakdown === 'function') {
@@ -1002,7 +1010,8 @@
       B.mode === '振替' ? msg('振替：' + dispDate(B.original.date) + ' ' + hm(B.original.start) + ' ' + B.original.teacherName + '先生 の予約を別の日時に動かします', 'info') : null,
       h('div', { class: 'row between', style: 'flex-wrap:wrap' }, [h('div', { style: 'white-space:nowrap' }, ['行ける日を', h('b', {}, ['1つ']), '選んでください']), countLabel(B.month, r.limit)]),
       r.blocked ? msg(r.blocked, 'warn') : null,
-      (B.autoNext && B.month === B.months[1] && !r.blocked) ? msg(dispMonth(B.months[0]) + '分の回数はすべてご予約済みのため、' + dispMonth(B.month) + 'を表示しています。', 'info') : null,
+      (B.autoNext && B.month === B.months[1] && !r.blocked) ? msg(hideCnt() ? dispMonth(B.months[0]) + 'のこれ以上のご予約は、LINE のメッセージでご連絡ください。' + dispMonth(B.month) + 'を表示しています。'
+        : dispMonth(B.months[0]) + '分の回数はすべてご予約済みのため、' + dispMonth(B.month) + 'を表示しています。', 'info') : null,
       h('div', { class: 'cal-nav' }, [
         h('button', { disabled: mi <= 0, onclick: function () { B.dayNote = ''; B.month = B.months[mi - 1]; B.cal[B.month] ? drawCalendar() : screenCalendar(); } }, ['‹']),
         h('span', {}, [B.month.split('-')[0] + '年' + dispMonth(B.month)]),
@@ -1086,11 +1095,13 @@
     var body = [h('p', {}, ['この内容でよろしいですか？'])];
     if (B.mode === '振替') {
       body.push(h('div', { class: 'card' }, [h('div', { class: 'muted small' }, ['元の予約']), line(B.original), h('div', { style: 'text-align:center;color:#2b5d8c' }, ['↓']), h('div', { class: 'muted small' }, ['新しい予約']), line(row)]));
-      body.push(h('p', { class: 'muted small' }, ['回数は動きません（1回消えて1回入るため）。']));
+      if (!hideCnt()) body.push(h('p', { class: 'muted small' }, ['回数は動きません（1回消えて1回入るため）。']));
+    } else if (hideCnt()) {
+      body.push(h('div', { class: 'card' }, [line(row)]));   // 残り回数を出さない設定の方は「使う回数」の行なし（2026-12-15）
     } else {
       body.push(h('div', { class: 'card' }, [line(row), h('div', { class: 'row between', style: 'margin-top:8px' }, [h('span', { style: 'white-space:nowrap;flex:none' }, ['使う回数']), h('b', { style: 'text-align:right' }, ['1回（' + countText + '）'])])]));
     }
-    body.push(msg('振替・キャンセルは' + S.deadlineText + 'までです。それ以降は回数を消化します。', 'warn'));
+    body.push(msg('振替・キャンセルは' + S.deadlineText + 'までです。' + (hideCnt() ? '' : 'それ以降は回数を消化します。'), 'warn'));
     render('予約内容の確認', body, [
       h('button', { class: 'btn', onclick: function () { doConfirm(row); } }, [B.mode === '振替' ? '振替を確定する' : 'この内容で予約する']),
       h('button', { class: 'btn ghost', onclick: drawCandidates }, ['← 候補に戻る']),
@@ -1127,8 +1138,8 @@
       render('予約が完了しました', [
         ng.length ? msg('登録できませんでした。もう一度予約画面からお試しください。', 'warn') : msg('予約しました。', 'ok'),
         doneLine({ date: row.date, start: row.start, end: row.end, teacherName: row.teacherName, store: row.store, online: row.online }),
-        h('div', { class: 'stat' }, [h('span', {}, ['今月あと']), h('span', {}, [h('b', {}, [String(r.student.remaining)]), ' 回'])]),
-        (m !== todayYmd().substring(0, 7) && pst) ? h('div', { class: 'muted small' }, [dispMonth(m) + 'に使える回数：あと ' + lim + ' 回（' + dispMonth(m) + '分は先に使う形で、今月の回数は減りません）']) : null,
+        hideCnt(r.student) ? null : h('div', { class: 'stat' }, [h('span', {}, ['今月あと']), h('span', {}, [h('b', {}, [String(r.student.remaining)]), ' 回'])]),
+        (m !== todayYmd().substring(0, 7) && pst && !hideCnt(r.student)) ? h('div', { class: 'muted small' }, [dispMonth(m) + 'に使える回数：あと ' + lim + ' 回（' + dispMonth(m) + '分は先に使う形で、今月の回数は減りません）']) : null,
         lim > 0 ? h('button', { class: 'btn', onclick: function () { startBooking(null, null, keep); } }, ['続けてもう1回予約する']) : null,
         h('button', { class: lim > 0 ? 'btn sub' : 'btn', onclick: goHome }, ['ホームへ']),
         h('button', { class: 'btn sub', onclick: goList }, ['予約の確認・振替へ']),
