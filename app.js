@@ -646,8 +646,8 @@
           ]) : null,
           // オンラインに変える／対面に戻す（2026-10-21 B-2 社長確定。期限は振替と同じ）
           b.editable ? h('div', { class: 'btns' }, [h('button', { class: 'btn ghost', onclick: function () { confirmOnline(b); } }, [b.online ? '対面に戻す' : 'オンラインに変える'])]) : null,
-          // 欠席を連絡する（2026-12-16）：期限を過ぎて、まだ始まっていない予約だけ。押し間違いを避けるため控えめな見た目
-          b.absentable ? h('div', { class: 'btns' }, [h('button', { class: 'btn ghost', onclick: function () { confirmAbsent(b); } }, ['欠席を連絡する'])]) : null,
+          // 欠席を連絡する（2026-12-16）：期限を過ぎて、まだ始まっていない予約だけ。「キャンセル」と同じ枠つきのボタン（文字だけだと気づきにくい）
+          b.absentable ? h('div', { class: 'btns' }, [h('button', { class: 'btn sub', onclick: function () { confirmAbsent(b); } }, ['欠席を連絡する'])]) : null,
           h('div', { class: 'muted small' }, [b.editable ? '変更は ' + deadlineText(b.deadline) + ' まで'
             : b.absentable ? '振替・キャンセルの期限を過ぎています。お休みするときは「欠席を連絡する」を押してください'
             : '変更期限を過ぎています。ご相談はLINEのメッセージでお願いします']),
