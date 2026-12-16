@@ -68,7 +68,7 @@
   function addMonths(ym, n) { var p = ym.split('-'); var d = new Date(+p[0], +p[1] - 1 + n, 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
   function given() { return S.current ? S.current.given : ''; }
 
-  var WRITE_ACTIONS = ['register', 'confirm', 'cancel', 'setOnline'];
+  var WRITE_ACTIONS = ['register', 'confirm', 'cancel', 'setOnline', 'absent'];   // absent：欠席の連絡（2026-12-16）
   // 本番の呼び出し（画面が待っているもの）と先読みを分ける。
   // 先読みは同時に1本まで。本番の呼び出しが始まったら先読みは中断し、本番が終わるまで新しい先読みは待つ。
   var fgInflight = 0;
@@ -123,7 +123,7 @@
           if (attempt < 4) return new Promise(function (res) { setTimeout(res, 1000 * Math.pow(2, attempt - 1)); }).then(once); // 1秒→2秒→4秒
           logApi({ at: Date.now(), action: action, bg: bg, attempt: attempt, fails: fails, ms: Date.now() - t0, timing: null, error: e.message });
           // 予約・キャンセルは、結果を受け取れなかっただけで手続きは済んでいることがある。押し直す前に一覧で確かめてもらう
-          if (action === 'confirm' || action === 'cancel') return { ok: false, error: '通信に失敗し、結果を確認できませんでした。もう一度押す前に、「予約の確認・振替」で手続きが済んでいないかお確かめください（' + fails.join(',') + '）' };
+          if (action === 'confirm' || action === 'cancel' || action === 'absent') return { ok: false, error: '通信に失敗し、結果を確認できませんでした。もう一度押す前に、「予約の確認・振替」で手続きが済んでいないかお確かめください（' + fails.join(',') + '）' };
           return { ok: false, error: '通信に失敗しました。電波の良いところでもう一度お試しください（' + fails.join(',') + '）' };
         });
     }
@@ -646,14 +646,18 @@
           ]) : null,
           // オンラインに変える／対面に戻す（2026-10-21 B-2 社長確定。期限は振替と同じ）
           b.editable ? h('div', { class: 'btns' }, [h('button', { class: 'btn ghost', onclick: function () { confirmOnline(b); } }, [b.online ? '対面に戻す' : 'オンラインに変える'])]) : null,
-          h('div', { class: 'muted small' }, [b.editable ? '変更は ' + deadlineText(b.deadline) + ' まで' : '変更期限を過ぎています。ご相談はLINEのメッセージでお願いします']),
+          // 欠席を連絡する（2026-12-16）：期限を過ぎて、まだ始まっていない予約だけ。押し間違いを避けるため控えめな見た目
+          b.absentable ? h('div', { class: 'btns' }, [h('button', { class: 'btn ghost', onclick: function () { confirmAbsent(b); } }, ['欠席を連絡する'])]) : null,
+          h('div', { class: 'muted small' }, [b.editable ? '変更は ' + deadlineText(b.deadline) + ' まで'
+            : b.absentable ? '振替・キャンセルの期限を過ぎています。お休みするときは「欠席を連絡する」を押してください'
+            : '変更期限を過ぎています。ご相談はLINEのメッセージでお願いします']),
         ]);
       });
       render('予約の確認・振替', [
         kyukaiNote(r.student),
         hideCnt(r.student) ? null : h('div', { class: 'muted small', style: 'margin-bottom:8px' }, ['今月あと ' + r.student.remaining + ' 回']),
         items.length ? h('div', {}, items) : h('p', { class: 'muted' }, ['これからの予約はありません。']),
-        msg('期限を過ぎたお申し出は、これまでどおりLINEのメッセージでご相談ください。', 'warn'),
+        msg('振替・キャンセルの期限を過ぎてお休みするときは、その予約の「欠席を連絡する」を押してください' + (hideCnt(r.student) ? '。' : '（回数は戻りません）。') + 'レッスンの開始時刻を過ぎたあとや、そのほかのご相談は、LINEのメッセージでお願いします。', 'warn'),
       ]);
     });
   }
@@ -679,6 +683,20 @@
           if (!r.ok) { render('予約の確認・振替', [msg(r.error, 'err'), h('button', { class: 'btn sub', onclick: goList }, ['一覧に戻る'])]); return; }
           S.current = r.student;
           render('予約の確認・振替', [msg(hideCnt(r.student) ? 'キャンセルしました。' : 'キャンセルしました。回数は1回戻ります（今月あと ' + r.student.remaining + ' 回）', 'ok'), h('button', { class: 'btn', onclick: goList }, ['一覧に戻る'])]);
+        });
+      } },
+    ]);
+  }
+
+  /** 欠席の連絡（2026-12-16）。運営の「期限後欠席」と同じになる。残り回数を出さない方（hideCnt）には回数の話をしない */
+  function confirmAbsent(b) {
+    sheet(dispDate(b.date) + ' ' + hm(b.start) + ' ' + b.teacherName + '先生 のレッスンの欠席を連絡します。' + (hideCnt() ? '変更期限を過ぎています。' : '変更期限を過ぎているため、回数は戻りません。') + '連絡したあとは、この画面から取り消せません。よろしいですか？', [
+      { label: '欠席を連絡する', danger: true, onclick: function () {
+        busy('予約の確認・振替', '連絡しています…', true);
+        api('absent', { studentId: S.current.id, bookingId: b.id }).then(function (r) {
+          if (!r.ok) { render('予約の確認・振替', [msg(r.error, 'err'), h('button', { class: 'btn sub', onclick: goList }, ['一覧に戻る'])]); return; }
+          S.current = r.student;
+          render('予約の確認・振替', [msg('欠席の連絡を受け付けました。', 'ok'), h('button', { class: 'btn', onclick: goList }, ['一覧に戻る'])]);
         });
       } },
     ]);
