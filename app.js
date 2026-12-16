@@ -981,9 +981,14 @@
     if (same) ok.push('平日 ' + span(sh['月'])); else wk.forEach(function (d) { if (sh[d]) ok.push(d + '曜 ' + span(sh[d])); else line.push(d + '曜日'); });
     if (sh['土']) ok.push('土曜 ' + span(sh['土'])); else line.push('土曜日');
     if (!sh['日']) line.push('日曜日'); else ok.push('日曜 ' + span(sh['日']));
-    return h('div', { class: 'selfnote small' }, [
-      h('div', {}, ['この画面から予約できる時間：', h('b', {}, [ok.join('、')])]),
-      h('div', {}, ['それ以外の時間' + (line.length ? 'と' + line.join('・') : '') + 'は、LINE のメッセージでご予約ください。']),
+    // 見出し＋1 行に 1 つ、の 2 つの囲みに（2026-12-16 にん：2 行の文だと、折り返しで切れ目が分かりにくい）
+    return h('div', { class: 'selfnote' }, [
+      h('div', { class: 'sn' }, [h('div', { class: 'sn-t' }, ['この画面から予約できる時間'])].concat(ok.map(function (x) {
+        var i = x.indexOf(' ');
+        return h('div', { class: 'sn-r' }, [h('span', { class: 'sn-d' }, [x.substring(0, i)]), h('b', {}, [x.substring(i + 1)])]);
+      }))),
+      h('div', { class: 'sn' }, [h('div', { class: 'sn-t' }, ['LINE のメッセージで予約する時間']),
+        h('div', {}, [(line.length ? line.join('・') + 'と、' : '') + '上の時間以外'])]),
     ]);
   }
   /** 画面③：日を 1 つ選び、その日の時間帯を 1 つ選ぶ（docs/screen-line.md 8.2。時間帯は 1 つだけ＝2026-12-10 社長） */
@@ -1036,14 +1041,14 @@
         h('button', { disabled: mi >= B.months.length - 1, onclick: function () { B.dayNote = ''; B.month = B.months[mi + 1]; B.cal[B.month] ? drawCalendar() : screenCalendar(); } }, ['›']),
       ]),
       h('div', { class: 'cal' }, grid),
-      h('div', { class: 'legend' }, ['○ 空きあり　△ 残りわずか　× 満席　− 受付終了　● 予約済み（1日1回）' + (r.selfHours ? '　L LINE のメッセージで受付' : '') + '　印なし＝出勤なし']),
+      h('div', { class: 'legend' }, [['○', '空きあり'], ['△', '残りわずか'], ['×', '満席'], ['−', '受付終了'], ['●', '予約済み（1日1回）']].concat(r.selfHours ? [['L', 'LINE のメッセージで受付']] : [], [['印なし', '出勤なし']]).map(function (x) { return h('span', {}, [h('b', {}, [x[0]]), ' ' + x[1]]); })),
       B.dayNote ? msg(B.dayNote, 'info') : null,
       selectedDay ? h('div', { class: 'bands' }, [
         h('div', { class: 'sec-title' }, [dispDate(selectedDay) + ' の時間帯を選んでください', h('span', { class: 'muted small' }, ['（1つ）'])]),
         h('div', { class: 'chips' }, bandBtns),
         B.bandNote ? msg(B.bandNote, 'warn') : null,
         lineSel.length ? msg('「' + lineSel.join('・') + '」：' + LINE_ONLY, 'info') : null,
-      ]) : h('p', { class: 'muted small', style: 'margin-top:10px' }, ['日を押すと、時間帯を選べます。']),
+      ]) : h('p', { class: 'cal-hint' }, ['日を押すと、時間帯を選べます。']),
       selfHoursNote(r.selfHours),
       B.months.length === 1 ? h('p', { class: 'muted small' }, ['翌月分の予約は ' + B.releaseDay + '日 ' + B.releaseTime + ' から受け付けます']) : null,
     ];

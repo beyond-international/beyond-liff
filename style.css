@@ -158,5 +158,36 @@ h3.sec { margin: 18px 0 8px; font-size: 19px; }
 .online-opt input { width: 20px; height: 20px; }
 .footer .picked { text-align: center; font-weight: 700; margin-bottom: 6px; }
 
+/* カレンダーの画面の文字を大きく・濃く（2026-12-16 にん：全体に薄くて見づらい） */
+.cal-nav { margin: 12px 0 8px; }
+.cal-nav span { font-size: 23px; font-weight: 800; line-height: 1.3; }
+.cal-nav button { font-size: 30px; line-height: 1; font-weight: 700; padding: 6px 16px; }
+.cal-nav button:disabled { opacity: .3; }
+.cal .wd { font-size: 14px; font-weight: 700; color: var(--ink); }
+.cal { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal .d { font-size: 17px; font-weight: 700; line-height: 1.2; border-color: #cdd5de; aspect-ratio: auto; min-height: 48px; }
+.cal .d .mk { font-size: 16px; font-weight: 800; margin-top: 2px; -webkit-text-stroke: .7px currentColor; }
+.cal .d.none, .cal .d.closed, .cal .d.mine, .cal .d.line { color: #66707c; }
+.cal .d.none, .cal .d.closed, .cal .d.line { background: #eef1f5; font-weight: 500; }
+.cal .d.full .mk, .cal .d.closed .mk { color: #66707c; }
+.cal .d.line .mk { color: #4d5763; }
+.cal .d.few .mk { color: #a85f00; }
+.cal .d.on, .cal .d.on .mk { color: #fff; }
+.cal .d.past { opacity: .5; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 14px; color: var(--ink); margin: 10px 0; }
+.legend span { white-space: nowrap; }
+.cal-hint { margin: 12px 0 0; font-weight: 700; }
+.bands .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.chip.band { font-size: 16px; font-weight: 700; padding: 8px 0; border-radius: 12px; border-color: #9fb0c2; color: var(--ink); }
+.chip.band.on { color: #fff; border-color: var(--blue); }
+.chip.band .sub { font-size: 11px; font-weight: 500; opacity: 1; line-height: 1.3; white-space: nowrap; }
+.selfnote { padding: 0; background: #fff; border: 1px solid #cdd5de; color: var(--ink); font-size: 15px; }
+.selfnote .sn { padding: 10px 14px; }
+.selfnote .sn + .sn { border-top: 1px solid #cdd5de; }
+.selfnote .sn-t { font-weight: 700; color: var(--blue); }
+.selfnote .sn-r { display: flex; gap: 12px; align-items: baseline; }
+.selfnote .sn-d { min-width: 3em; }
+.selfnote .sn-r b { font-size: 17px; }
+
 /* 開発用（練習用）の印（2026-12-09。運営の画面と同じ黄色の縞） */
 .devbar { background: repeating-linear-gradient(45deg, #ffd24d, #ffd24d 14px, #ffe38a 14px, #ffe38a 28px); color: #4a3200; font-weight: 700; font-size: 12px; text-align: center; padding: 4px 10px; border-bottom: 2px solid #c98a00; }
