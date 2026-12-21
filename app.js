@@ -814,6 +814,13 @@
     return { date: r.date, teacherId: r.teacherId, teacherName: t ? t.name : r.teacherId, store: r.store, start: r.start, end: r.end,
       slotStart: r.slotStart, slotEnd: r.slotEnd, reason: r.reason || '', fromWish: r.fromWish !== false, changed: !!r.changed };
   }
+  /** 選ばれていて対象になる、午前も画面から予約できる先生の名前（2026-12-21。core.mjs の earlyTeacherNames と同じ条件） */
+  function planEarlyTeachers(input) {
+    var s = input.student;
+    return input.teachers.filter(function (t) {
+      return t.selfEarly && !t.noSelf && t.active && input.teacherIds.indexOf(t.id) >= 0 && t.courses.indexOf(s.course) >= 0 && t.stores.indexOf(s.store) >= 0;
+    }).map(function (t) { return t.name; });
+  }
   /** API（core.mjs）の calendar・candidates と同じ結果を、端末の中で作る（2026-10-21：propose・alternatives は candidates に置き換えた） */
   var PLAN_ACTIONS = {
     calendar: function (p) {
@@ -835,7 +842,10 @@
       var days = {}, today = input.now.ymd, st = input.settings;
       var closed = function (dt) { var dl = addDaysYmd(dt, -st.minLeadDays); return today > dl || (today === dl && input.now.minutes >= st.minLeadMinutes); };   // 最短受付（設定。前日 22:00）を過ぎた日
       dates.forEach(function (dt) { var n = perDay[dt] || 0; days[dt] = dt < today ? 'past' : mine[dt] ? 'mine' : closed(dt) ? (hasSlot[dt] ? 'closed' : 'none') : n >= 3 ? 'ok' : n > 0 ? 'few' : lineDay[dt] ? 'line' : hasSlot[dt] ? 'full' : 'none'; });
-      return { ok: true, month: month, days: days, count: tnCount(input), limit: bookingLimit(month, s), selfHours: input.settings.selfHours || null };
+      // 午前も画面から予約できる先生（2026-12-21 社長。logic-teian.md 13章。API の calendar と同じ）
+      var earlyDays = {};
+      if (typeof tnEarlyDay === 'function') dates.forEach(function (dt) { if (tnEarlyDay(input, dt)) earlyDays[dt] = true; });
+      return { ok: true, month: month, days: days, count: tnCount(input), limit: bookingLimit(month, s), selfHours: input.settings.selfHours || null, earlyDays: earlyDays, earlyTeachers: planEarlyTeachers(input) };
     },
     candidates: function (p) {
       var input = planInput(Object.assign({}, p, { wishDates: [p.date], wishBands: (p.bands || []).slice(0, 1) }));
@@ -918,7 +928,8 @@
         drawTeachers(); schedulePrefetch();
       } }, [h('div', { class: 'row' }, [
         h('div', { class: 'avatar', 'data-tid': t.id, style: photoStyle(t.id) }, [t.name.charAt(0)]),
-        h('div', { class: 'grow' }, [h('h3', {}, [t.name + '先生']), h('div', { class: 'muted small stores' }, storeLines(t))]),
+        h('div', { class: 'grow' }, [h('h3', {}, [t.name + '先生']), h('div', { class: 'muted small stores' }, storeLines(t)),
+          t.selfEarly ? h('span', { class: 'pill', style: 'margin-top:4px' }, ['午前も予約できます']) : null]),   // 午前も画面から予約できる先生（2026-12-21）
         h('div', { class: 'check' }, [on ? '✓' : '']),
       ]), t.message ? h('div', { class: 'quote' }, ['「' + t.message + '」']) : null]));
     });
@@ -967,13 +978,15 @@
   var BANDS = [['午前', '〜13:00', 0, 780], ['午後', '13:00〜16:00', 780, 960], ['夕方', '16:00〜18:00', 960, 1080], ['夜', '18:00〜', 1080, 1440]];
   var LINE_ONLY = 'この時間帯は LINE からご予約ください。';
   /** その日・その時間帯は、画面から予約できない（LINE のメッセージで受け付ける）か。selfHours＝曜日ごとの [開始分, 終了分]（2026-12-10。logic-teian.md 11章。tnLineBands と同じ判定） */
-  function lineOnlyBand(selfHours, ymd, band) {
+  // early＝午前も画面から予約できる先生に枠がある日（2026-12-21。開始を 0 にして見る。logic-teian.md 13章）
+  function lineOnlyBand(selfHours, ymd, band, early) {
     if (!selfHours) return false;
     var w = selfHours[WD[ymdToDate(ymd).getDay()]], m = (S.current && S.current.courseMinutes) || 45;
+    if (w && early) w = [0, w[1]];
     return !w || Math.max(w[0], band[2]) > Math.min(w[1] - m, band[3] - 1);
   }
   /** カレンダーの下の案内：画面から予約できる時間（設定から作る） */
-  function selfHoursNote(sh) {
+  function selfHoursNote(sh, earlyTeachers) {
     if (!sh) return null;
     var span = function (w) { return hm(w[0]) + '〜' + hm(w[1]); };
     var wk = ['月', '火', '水', '木', '金'], same = wk.every(function (d) { return sh[d] && sh['月'] && sh[d][0] === sh['月'][0] && sh[d][1] === sh['月'][1]; });
@@ -986,10 +999,15 @@
       h('div', { class: 'sn' }, [h('div', { class: 'sn-t' }, ['この画面から予約できる時間'])].concat(ok.map(function (x) {
         var i = x.indexOf(' ');
         return h('div', { class: 'sn-r' }, [h('span', { class: 'sn-d' }, [x.substring(0, i)]), h('b', {}, [x.substring(i + 1)])]);
-      }))),
+      }), earlyNote(sh, earlyTeachers))),
       h('div', { class: 'sn' }, [h('div', { class: 'sn-t' }, ['LINE のメッセージで予約する時間']),
         h('div', {}, [(line.length ? line.join('・') + 'と、' : '') + '上の時間以外'])]),
     ]);
+  }
+  /** 午前も画面から予約できる先生の一行（2026-12-21 社長）。平日（月）の開始が 0 や設定なしのときは出さない */
+  function earlyNote(sh, names) {
+    if (!names || !names.length || !sh['月'] || !sh['月'][0]) return [];
+    return [h('div', { class: 'small', style: 'margin-top:4px' }, [names.map(function (n) { return n + '先生'; }).join('・') + 'は、平日 ' + hm(sh['月'][0]) + ' より前の時間も、この画面から予約できます。'])];
   }
   /** 画面③：日を 1 つ選び、その日の時間帯を 1 つ選ぶ（docs/screen-line.md 8.2。時間帯は 1 つだけ＝2026-12-10 社長） */
   function drawCalendar() {
@@ -1026,7 +1044,7 @@
     });
 
     // 選んだ時間帯のうち、この日は LINE のメッセージで受け付けるもの（2026-12-10）。全部がそうなら、先へ進むボタンは押せない
-    var lineSel = selectedDay ? BANDS.filter(function (b) { return B.wishBands.indexOf(b[0]) >= 0 && lineOnlyBand(r.selfHours, selectedDay, b); }).map(function (b) { return b[0]; }) : [];
+    var lineSel = selectedDay ? BANDS.filter(function (b) { return B.wishBands.indexOf(b[0]) >= 0 && lineOnlyBand(r.selfHours, selectedDay, b, !!(r.earlyDays && r.earlyDays[selectedDay])); }).map(function (b) { return b[0]; }) : [];
     var body = [
       h('button', { class: 'btn ghost', style: 'text-align:left;padding:4px 0', onclick: drawTeachers }, ['← 先生を選び直す']),
       // 振替のときは、動かす元の予約をここにも出す（2026-11-12 にん。先生を選ぶ画面と同じ文）
@@ -1049,7 +1067,7 @@
         B.bandNote ? msg(B.bandNote, 'warn') : null,
         lineSel.length ? msg('「' + lineSel.join('・') + '」：' + LINE_ONLY, 'info') : null,
       ]) : h('p', { class: 'cal-hint' }, ['日を押すと、時間帯を選べます。']),
-      selfHoursNote(r.selfHours),
+      selfHoursNote(r.selfHours, r.earlyTeachers),
       B.months.length === 1 ? h('p', { class: 'muted small' }, ['翌月分の予約は ' + B.releaseDay + '日 ' + B.releaseTime + ' から受け付けます']) : null,
     ];
     render(title, body, [

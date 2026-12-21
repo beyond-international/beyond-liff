@@ -7,7 +7,8 @@
  *              ngWeekdays:[], timebands:[], status, requestKind, applyMonth, hideCount }
  *              hideCount＝残り回数を画面に出さない方（2026-12-15）。上限に達したときの文だけ変わる（計算は同じ）
  *   teacherIds: [選んだ先生ID]
- *   teachers: [{ id, active, courses:[], stores:[], noSelf }]   noSelf＝生徒さんの画面に出さない先生（2026-12-15。予約は事務が入れる）
+ *   teachers: [{ id, active, courses:[], stores:[], noSelf, selfEarly }]   noSelf＝生徒さんの画面に出さない先生（2026-12-15。予約は事務が入れる）
+ *              selfEarly＝午前も画面から予約できる先生（2026-12-21 社長。画面から予約できる時間の開始を 0 にする。13章）
  *   wishDates: ['yyyy-MM-dd']      画面③でタップした日（2026-10-21 から 1 日だけ。10章）
  *   wishBands: ['午前'|'午後'|'夕方'|'夜']  空＝制限なし（4 区分：〜13:00／13:00〜16:00／16:00〜18:00／18:00〜。2026-12-10 に午前と午後の境を 12:00 → 13:00。1〜2 つ）
  *   targetMonth: 'yyyy-MM'
@@ -186,22 +187,39 @@ function tnRejectPrefs_(input, c) {
  * 11章（2026-12-10 社長）：生徒さんが画面から予約できる時間（曜日ごと）。レッスンがその時間の中に収まること。
  * 設定がなければ制限なし。固定枠の自動予約と運営の手入力には掛けない（この関数を通らない）
  */
-function tnSelfWindow_(settings, ymd) {
+function tnSelfWindow_(settings, ymd, early) {
   var h = settings && settings.selfHours;
   if (!h) return [0, 1440];
   var w = h[tnWeekday_(ymd)];
-  return w && w.length === 2 ? w : null;
+  if (!(w && w.length === 2)) return null;
+  // 2026-12-21 社長：午前も画面から予約できる先生（selfEarly）は、開始を 0 にする。画面から取れない曜日（null）と終わりの時刻は変えない（13章）
+  return early ? [0, w[1]] : w;
+}
+/** 先生に selfEarly の印があるか（2026-12-21） */
+function tnSelfEarly_(input, teacherId) {
+  return (input.teachers || []).some(function (t) { return t.id === teacherId && !!t.selfEarly; });
 }
 function tnRejectSelf_(input, c) {
-  var w = tnSelfWindow_(input.settings, c.date);
+  var w = tnSelfWindow_(input.settings, c.date, tnSelfEarly_(input, c.teacherId));
   return w && c.start >= w[0] && c.end <= w[1] ? null : '画面から予約できない時間';
 }
 /**
+ * 13章（2026-12-21 社長）：その日に、選んでいて対象になる先生（tnEligibleTeachers_）のうち selfEarly の先生が、
+ * その生徒に合う枠を 1 つでも持っているか。true の日は、午前も「LINE から」にしない
+ */
+function tnEarlyDay(input, date) {
+  var s = input.student;
+  return tnEligibleTeachers_(input).some(function (t) {
+    return !!t.selfEarly && input.slots.some(function (sl) { return sl.date === date && sl.teacherId === t.id && tnSlotFits_(sl, s); });
+  });
+}
+/**
  * 選んだ時間帯のうち、その日は画面から予約できない時間帯（「この時間帯は LINE からご予約ください」を出す）。
- * その時間帯に始まり、画面から予約できる時間に収まる開始時刻が 1 つもない時間帯。bands が空なら 4 区分すべてを見る
+ * その時間帯に始まり、画面から予約できる時間に収まる開始時刻が 1 つもない時間帯。bands が空なら 4 区分すべてを見る。
+ * 2026-12-21：tnEarlyDay の日は、開始を 0 に広げた時間で見る（13章）
  */
 function tnLineBands(input, date, bands) {
-  var w = tnSelfWindow_(input.settings, date), m = input.student.courseMinutes || 45;
+  var w = tnSelfWindow_(input.settings, date, tnEarlyDay(input, date)), m = input.student.courseMinutes || 45;
   return TN_BANDS_.filter(function (b) {
     if (bands && bands.length && bands.indexOf(b[0]) < 0) return false;
     return !w || Math.max(w[0], b[1]) > Math.min(w[1] - m, b[2] - 1);
@@ -389,7 +407,7 @@ function tnRecheck(input, rows) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopRanked: tnTopRanked, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnWastes_: tnWastes_, tnShowStep_: tnShowStep_,
+    tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopRanked: tnTopRanked, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnEarlyDay: tnEarlyDay, tnWastes_: tnWastes_, tnShowStep_: tnShowStep_,
     TN_NO_SELF_MSG: TN_NO_SELF_MSG, TN_HIDE_COUNT_MSG: TN_HIDE_COUNT_MSG,
   };
 }
