@@ -638,12 +638,15 @@
       var items = r.bookings.map(function (b) {
         var dl = b.deadline.substring(5, 16).replace('-', '/').replace(' ', ' ');
         return h('div', { class: 'card list-item' }, [
-          h('div', { style: 'font-weight:700' }, [dispDate(b.date) + ' ' + hm(b.start) + '　' + b.course.replace(/マンツーマン/, 'マンツーマン')]),
+          // 時間を調整した予約（lengthChanged。2026-12-22）は、終わりの時刻も出す（コースの長さと違うため）
+          h('div', { style: 'font-weight:700' }, [dispDate(b.date) + ' ' + hm(b.start) + (b.lengthChanged ? '〜' + hm(b.end) : '') + '　' + b.course.replace(/マンツーマン/, 'マンツーマン')]),
           h('div', { class: 'muted' }, [b.teacherName + '先生・' + (b.online ? 'オンライン' : b.store)]),
+          // 時間を調整した予約は「振替する」を出さない（振替すると長さがコースの分に戻るため。サーバーも断る）。キャンセルは出す
           b.editable ? h('div', { class: 'btns' }, [
-            h('button', { class: 'btn sub', onclick: function () { startBooking(b); } }, ['振替する']),
+            b.lengthChanged ? null : h('button', { class: 'btn sub', onclick: function () { startBooking(b); } }, ['振替する']),
             h('button', { class: 'btn sub', onclick: function () { confirmCancel(b); } }, ['キャンセル']),
           ]) : null,
+          b.editable && b.lengthChanged ? h('div', { class: 'muted small' }, ['この予約は時間を調整しているため、変更は LINE のメッセージでご連絡ください。']) : null,
           // オンラインに変える／対面に戻す（2026-10-21 B-2 社長確定。期限は振替と同じ）
           b.editable ? h('div', { class: 'btns' }, [h('button', { class: 'btn ghost', onclick: function () { confirmOnline(b); } }, [b.online ? '対面に戻す' : 'オンラインに変える'])]) : null,
           // 欠席を連絡する（2026-12-16）：期限を過ぎて、まだ始まっていない予約だけ。「キャンセル」と同じ枠つきのボタン（文字だけだと気づきにくい）
