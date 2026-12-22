@@ -397,8 +397,13 @@
     ], [], { noWho: !S.current });
   }
 
-  /** 固定枠の一行（「毎週 火 15:00 エマ先生」「第1・3 土 15:00 …」） */
-  function fixedText(f) { return (f.weeks && f.weeks.length ? '第' + f.weeks.join('・') + ' ' : '毎週 ') + f.weekday + '曜 ' + hm(f.start) + '　' + f.teacherName + '先生'; }
+  /** 固定枠の一行（「毎週 火 15:00 エマ先生」「第1・3 土 15:00 …」）。期間（2026-12-22）：これから始まる枠は「（3/1 から）」、終わりのある枠は「（2/28 まで）」 */
+  function fixedText(f) {
+    var md = function (ymd) { var p = String(ymd).split('-'); return (+p[1]) + '/' + (+p[2]); };
+    var from = f.from && f.from > todayYmd() ? md(f.from) + ' から' : '', until = f.until ? md(f.until) + ' まで' : '';
+    var period = from || until ? '（' + [from, until].filter(function (x) { return x; }).join(' ') + '）' : '';
+    return (f.weeks && f.weeks.length ? '第' + f.weeks.join('・') + ' ' : '毎週 ') + f.weekday + '曜 ' + hm(f.start) + '　' + f.teacherName + '先生' + period;
+  }
   /** 「○○さんとして登録しました」のカード（本人が間違いに気づけるように。2026-10-01 にん）：名前・コース・教室・固定枠 */
   function whoCard(s, profile, title) {
     var fx = (profile && profile.fixed) || [];
