@@ -6,6 +6,7 @@
  *   student: { id, store, course, courseMinutes, monthlyCount, remaining, advance, grantedMonth,
  *              ngWeekdays:[], timebands:[], status, requestKind, applyMonth, hideCount }
  *              hideCount＝残り回数を画面に出さない方（2026-12-15）。上限に達したときの文だけ変わる（計算は同じ）
+ *              noRoom＝教室を使わない行（派遣など。2026-12-25。14章）。教室の数を見ない
  *   teacherIds: [選んだ先生ID]
  *   teachers: [{ id, active, courses:[], stores:[], noSelf, selfEarly }]   noSelf＝生徒さんの画面に出さない先生（2026-12-15。予約は事務が入れる）
  *              selfEarly＝午前も画面から予約できる先生（2026-12-21 社長。画面から予約できる時間の開始を 0 にする。13章）
@@ -15,6 +16,7 @@
  *   slots: [{ date, teacherId, store, start, end }]          枠（分）。store が空＝指定なし（担当店舗のどこでも）。その枠の候補の店舗は生徒の店舗
  *   bookings: [{ id, studentId, teacherId, date, start, end, state, store }]
  *   original: 振替の元の予約（bookings の要素と同じ形）| null
+ *   room: { store, rooms, rules, uses }   生徒の店舗の教室の数と、教室を使う予約の時刻（2026-12-25。14章）。ない・rooms が空＝上限なし
  *   now: { ymd, minutes }          現在（日本時間）
  *   settings: { releaseDay, releaseMinutes, rangeMonths, stepMinutes, minLeadDays, minLeadMinutes,
  *               absentFreesSlot, spreadWeekly, gapFirst, earlyFirst,
@@ -249,6 +251,48 @@ function tnWastes_(input, c) {
   return units.some(function (d) { return Math.floor(left / d) + Math.floor(right / d) < Math.floor(rest / d); });
 }
 
+/**
+ * 14章（2026-12-18 社長）：教室の数の上限。同じ時刻に教室で行うレッスンは、教室の数まで。
+ * 数える予約（教室を使う予約）：その店舗の「予約中」で、オンラインでなく、教室を使わない行（派遣など。noRoom）でもないもの。
+ * bookings: [{ id, store, date, start, end, state, online, noRoom }] → [{ id, date, start, end }]
+ */
+function tnRoomUses(bookings, store) {
+  return bookings.filter(function (b) { return b.store === store && b.state === '予約中' && !b.online && !b.noRoom; })
+    .map(function (b) { return { id: b.id, date: b.date, start: b.start, end: b.end }; });
+}
+/**
+ * その時間にもう 1 つレッスンを入れたとき、教室がいちばん混む所を見る（読むだけ）。
+ * room: { rooms: 教室の数（空＝上限なし）, rules: [{ weekday: 0＝日〜6＝土, start_min, end_min, rooms }], uses: tnRoomUses の結果 }
+ * rules の時間に掛かる分だけは、rooms と rules の小さいほうを上限にする。excludeId＝数えない予約（動かす元の予約）
+ * 戻り値：上限なしなら null。{ count: 入れたあとの同時の数, limit: その時刻の上限, full: 上限を超えるか }（いちばん超える・余りの少ない時刻の値）
+ */
+function tnRoomCheck(room, date, start, end, excludeId) {
+  if (!room || room.rooms === null || room.rooms === undefined) return null;
+  var wd = tnDate_(date).getDay();
+  var uses = (room.uses || []).filter(function (u) { return u.date === date && !(excludeId && u.id === excludeId) && tnOverlap_(start, end, u.start, u.end); });
+  var rules = (room.rules || []).filter(function (r) { return r.weekday === wd && tnOverlap_(start, end, r.start_min, r.end_min); });
+  // 数か上限が変わる時刻（始まり・予約の始まり・例外の始まりと終わり）だけ見ればよい。予約の終わりでは数が減るだけ
+  var points = [start];
+  uses.forEach(function (u) { if (u.start > start) points.push(u.start); });
+  rules.forEach(function (r) { if (r.start_min > start) points.push(r.start_min); if (r.end_min < end) points.push(r.end_min); });
+  var worst = null;
+  points.forEach(function (t) {
+    var count = 1 + uses.filter(function (u) { return u.start <= t && t < u.end; }).length;
+    var limit = rules.reduce(function (m, r) { return r.start_min <= t && t < r.end_min ? Math.min(m, r.rooms) : m; }, room.rooms);
+    if (!worst || count - limit > worst.count - worst.limit) worst = { count: count, limit: limit };
+  });
+  return { count: worst.count, limit: worst.limit, full: worst.count > worst.limit };
+}
+var TN_ROOM_FULL_WHY = '教室がいっぱい';
+var TN_ROOM_FULL_MSG = 'その時間は、教室がいっぱいです。別の時間をお選びください。';
+/** 生徒さんの候補・空き状況・確定と振替の再チェック用。オンライン（c.online。なければ振替の元の予約）と、教室を使わない行（noRoom）は見ない */
+function tnRejectRoom_(input, c) {
+  var online = c.online !== undefined ? c.online : (input.original && input.original.online);
+  if (!input.room || online || input.student.noRoom) return null;
+  var r = tnRoomCheck(input.room, c.date, c.start, c.end, input.original ? input.original.id : '');
+  return r && r.full ? TN_ROOM_FULL_WHY : null;
+}
+
 /** 3章：候補を作る。dates＝対象の日付、teacherIds＝対象の先生（省略時は使える先生全員） */
 function tnCandidates(input, dates, teacherIds) {
   var s = input.student, step = input.settings.stepMinutes;
@@ -261,7 +305,7 @@ function tnCandidates(input, dates, teacherIds) {
         if (sl.date !== date || sl.teacherId !== tid || !tnSlotFits_(sl, s)) return;
         for (var st = sl.start; st + s.courseMinutes <= sl.end; st += step) {
           var c = { date: date, teacherId: tid, store: s.store, start: st, end: st + s.courseMinutes, slotStart: sl.start, slotEnd: sl.end };   // 指定なしの枠でも、予約の店舗は生徒の店舗
-          if (tnRejectBasic_(input, c) || tnRejectSelf_(input, c) || tnRejectPrefs_(input, c)) continue;
+          if (tnRejectBasic_(input, c) || tnRejectSelf_(input, c) || tnRejectPrefs_(input, c) || tnRejectRoom_(input, c)) continue;
           out.push(c);
         }
       });
@@ -399,7 +443,7 @@ function tnRecheck(input, rows) {
     });
     // 生徒さんの画面に出さない先生（2026-12-15）は、確定・振替の行き先にしない（通信を手で組み立てたときだけ届く）
     var why = tnNoSelf_(input, r.teacherId) ? '画面に出さない先生'
-      : inSlot ? (tnRejectBasic_(input, r) || tnRejectSelf_(input, r)) : '出勤時間外';   // 画面から予約できる時間（11章）は、確定のときにも見る
+      : inSlot ? (tnRejectBasic_(input, r) || tnRejectSelf_(input, r) || tnRejectRoom_(input, r)) : '出勤時間外';   // 画面から予約できる時間（11章）と教室の数（14章）は、確定のときにも見る
     if (why) failed.push({ index: i, why: why });
   });
   return { ok: !limitShort && !failed.length, limitShort: limitShort, limit: limit, failed: failed };
@@ -408,6 +452,7 @@ function tnRecheck(input, rows) {
 if (typeof module !== 'undefined') {
   module.exports = {
     tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopRanked: tnTopRanked, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnEarlyDay: tnEarlyDay, tnWastes_: tnWastes_, tnShowStep_: tnShowStep_,
+    tnRoomUses: tnRoomUses, tnRoomCheck: tnRoomCheck, TN_ROOM_FULL_WHY: TN_ROOM_FULL_WHY, TN_ROOM_FULL_MSG: TN_ROOM_FULL_MSG,
     TN_NO_SELF_MSG: TN_NO_SELF_MSG, TN_HIDE_COUNT_MSG: TN_HIDE_COUNT_MSG,
   };
 }

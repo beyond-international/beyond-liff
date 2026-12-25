@@ -795,7 +795,9 @@
     B.plan = {
       builtAt: plan.builtAt, student: plan.student, teachers: plan.teachers, settings: plan.settings,
       slots: plan.slots.map(function (x) { return { date: x[0], teacherId: x[1], store: x[2], start: x[3], end: x[4] }; }),
-      bookings: plan.bookings.map(function (x) { return { id: x[0], studentId: x[1] ? sid : '', teacherId: x[2], date: x[3], start: x[4], end: x[5], state: x[6], store: x[7] || '' }; }),
+      bookings: plan.bookings.map(function (x) { return { id: x[0], studentId: x[1] ? sid : '', teacherId: x[2], date: x[3], start: x[4], end: x[5], state: x[6], store: x[7] || '', online: !!x[8] }; }),
+      // 教室の数（2026-12-25。logic-teian.md 14章）：上限・例外の時間帯と、教室を使う予約の時刻だけ。上限のない店舗・古い API では null（見ない）
+      room: plan.room ? { store: plan.room.store, rooms: plan.room.rooms, rules: plan.room.rules, uses: plan.room.uses.map(function (x) { return { date: x[0], start: x[1], end: x[2], id: x[3] }; }) } : null,
     };
     B.planAt = Date.now();
   }
@@ -815,7 +817,7 @@
     var original = p.originalId ? P.bookings.filter(function (b) { return b.id === p.originalId; })[0] || { id: p.originalId } : null;
     return { mode: original ? '振替' : '通常', student: P.student, teacherIds: p.teacherIds || [], teachers: P.teachers,
       wishDates: p.wishDates || [], wishBands: p.wishBands || [], targetMonth: String(p.month), slots: P.slots, bookings: P.bookings,
-      original: original, now: planNow(), settings: P.settings };
+      original: original, now: planNow(), settings: P.settings, room: P.room };
   }
   function planRow(r) {
     var t = S.book.plan.teachers.filter(function (x) { return x.id === r.teacherId; })[0];
@@ -1174,11 +1176,13 @@
       if (!r.ok) {
         var failed = (r.recheck && r.recheck.failed) || [];
         // 埋まっていたら、端末内の材料に「埋まった枠」を足し、空き状況の先読みを捨てて、候補を出し直す（同じ枠がまた出ないように）
-        if (failed.length && B.plan) B.plan.bookings.push({ id: '', studentId: '', teacherId: row.teacherId, date: row.date, start: row.start, end: row.end, state: '予約中', store: row.store });
+        // 教室がいっぱい（room_full。2026-12-25）のときは、端末内の材料が古いので使うのをやめて（planOk が false になる）、サーバーに聞き直す
+        if (r.code === 'room_full') B.planAt = 0;
+        else if (failed.length && B.plan) B.plan.bookings.push({ id: '', studentId: '', teacherId: row.teacherId, date: row.date, start: row.start, end: row.end, state: '予約中', store: row.store });
         B.cal = {}; B.pre = null;
         render('予約内容の確認', [
           msg(r.error, 'err'),
-          failed.length ? h('p', { class: 'muted small' }, ['この時間はほかの方の予約で埋まりました。空きを出し直します。']) : null,
+          failed.length ? h('p', { class: 'muted small' }, [(r.code === 'room_full' ? '' : 'この時間はほかの方の予約で埋まりました。') + '空きを出し直します。']) : null,
           h('button', { class: 'btn', onclick: screenCandidates }, ['← 候補を選び直す']),
         ]);
         return;
