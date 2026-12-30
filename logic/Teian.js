@@ -21,6 +21,7 @@
  *   settings: { releaseDay, releaseMinutes, rangeMonths, stepMinutes, minLeadDays, minLeadMinutes,
  *               absentFreesSlot, spreadWeekly, gapFirst, earlyFirst,
  *               travel: { '店舗A|店舗B': 分 },    店舗間の移動時間（2026-09-25。ない組は 0）
+ *               maxTrips: 先生の 1 日の教室の移動の上限（回。2＝1 往復。ない＝上限なし。2026-12-30。15章）
  *               selfHours: { '月': [開始分, 終了分], …, '日': null },   生徒さんが画面から予約できる時間（2026-12-10。11章）。ない＝制限なし。曜日がない・null＝その曜日は画面から取れない
  *               noGaps: bool, fillMinutes: [45, 60],   虫食いを作る時刻を出さない（2026-12-10。11章）
  *               showStepMinutes }   画面に出す刻み（分）。0・なし＝絞らない（2026-12-16。12.1）
@@ -145,6 +146,41 @@ function tnRejectTravel_(input, c) {
     if (c.end <= b.start && b.start - c.end < need) return '店舗間の移動時間';
   }
   return null;
+}
+
+/**
+ * 15章（2026-12-13 社長・2026-12-30 実装）：先生の 1 日の教室の移動の回数。1 往復まで＝移動 2 回まで。
+ * list: その先生・その日の [{ start, store, online }]。時刻の順に並べ、前と教室が変わるところを数える。オンラインと店舗なしは飛ばす
+ */
+function tnTripCount(list) {
+  var prev = '', n = 0;
+  list.filter(function (b) { return b.store && !b.online; }).sort(function (a, b) { return a.start - b.start; }).forEach(function (b) {
+    if (prev && b.store !== prev) n++;
+    prev = b.store;
+  });
+  return n;
+}
+/**
+ * その予約 c（{ start, store }）を足すと、上限を超えるか。list＝足す前のその日の予約（動かす元の予約は除いておく）、max＝上限（空＝上限なし）
+ * もう超えている日でも、足して回数が増えないなら over にしない。戻り値：上限なしなら null。{ count: 足したあとの回数, limit, over }
+ */
+function tnTripCheck(list, c, max) {
+  if (max === null || max === undefined || max === '') return null;
+  var before = tnTripCount(list), count = tnTripCount(list.concat([{ start: c.start, store: c.store }]));
+  return { count: count, limit: Number(max), over: count > Number(max) && count > before };
+}
+var TN_TRIP_WHY = '教室の移動の回数';
+/** 生徒さんの候補・空き状況・確定と振替の再チェック用。オンラインの見分けは tnRejectRoom_ と同じ */
+function tnRejectTrips_(input, c) {
+  var max = input.settings.maxTrips;
+  if (max === null || max === undefined) return null;
+  var online = c.online !== undefined ? c.online : (input.original && input.original.online);
+  if (online) return null;
+  var blocking = tnBlockingStates_(input);
+  var r = tnTripCheck(input.bookings.filter(function (b) {
+    return b.teacherId === c.teacherId && b.date === c.date && blocking.indexOf(b.state) >= 0 && !tnIsOriginal_(input, b);
+  }), c, max);
+  return r && r.over ? TN_TRIP_WHY : null;
 }
 
 function tnBlockingStates_(input) { return input.settings.absentFreesSlot ? ['予約中'] : ['予約中', '期限後欠席']; }
@@ -305,7 +341,7 @@ function tnCandidates(input, dates, teacherIds) {
         if (sl.date !== date || sl.teacherId !== tid || !tnSlotFits_(sl, s)) return;
         for (var st = sl.start; st + s.courseMinutes <= sl.end; st += step) {
           var c = { date: date, teacherId: tid, store: s.store, start: st, end: st + s.courseMinutes, slotStart: sl.start, slotEnd: sl.end };   // 指定なしの枠でも、予約の店舗は生徒の店舗
-          if (tnRejectBasic_(input, c) || tnRejectSelf_(input, c) || tnRejectPrefs_(input, c) || tnRejectRoom_(input, c)) continue;
+          if (tnRejectBasic_(input, c) || tnRejectSelf_(input, c) || tnRejectPrefs_(input, c) || tnRejectRoom_(input, c) || tnRejectTrips_(input, c)) continue;
           out.push(c);
         }
       });
@@ -443,7 +479,7 @@ function tnRecheck(input, rows) {
     });
     // 生徒さんの画面に出さない先生（2026-12-15）は、確定・振替の行き先にしない（通信を手で組み立てたときだけ届く）
     var why = tnNoSelf_(input, r.teacherId) ? '画面に出さない先生'
-      : inSlot ? (tnRejectBasic_(input, r) || tnRejectSelf_(input, r) || tnRejectRoom_(input, r)) : '出勤時間外';   // 画面から予約できる時間（11章）と教室の数（14章）は、確定のときにも見る
+      : inSlot ? (tnRejectBasic_(input, r) || tnRejectSelf_(input, r) || tnRejectRoom_(input, r) || tnRejectTrips_(input, r)) : '出勤時間外';   // 画面から予約できる時間（11章）と教室の数（14章）は、確定のときにも見る
     if (why) failed.push({ index: i, why: why });
   });
   return { ok: !limitShort && !failed.length, limitShort: limitShort, limit: limit, failed: failed };
@@ -453,6 +489,7 @@ if (typeof module !== 'undefined') {
   module.exports = {
     tnPrecheck: tnPrecheck, tnCount: tnCount, tnCandidates: tnCandidates, tnTopRanked: tnTopRanked, tnTopCandidates: tnTopCandidates, tnRecheck: tnRecheck, tnBand_: tnBand_, tnLineBands: tnLineBands, tnEarlyDay: tnEarlyDay, tnWastes_: tnWastes_, tnShowStep_: tnShowStep_,
     tnRoomUses: tnRoomUses, tnRoomCheck: tnRoomCheck, TN_ROOM_FULL_WHY: TN_ROOM_FULL_WHY, TN_ROOM_FULL_MSG: TN_ROOM_FULL_MSG,
+    tnTripCount: tnTripCount, tnTripCheck: tnTripCheck, TN_TRIP_WHY: TN_TRIP_WHY, tnRejectTravel_: tnRejectTravel_,
     TN_NO_SELF_MSG: TN_NO_SELF_MSG, TN_HIDE_COUNT_MSG: TN_HIDE_COUNT_MSG,
   };
 }
