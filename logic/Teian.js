@@ -121,16 +121,20 @@ function tnCount(input) {
 /** 枠が生徒の店舗に合うか（枠の店舗が空＝指定なし＝どこでも） */
 function tnSlotFits_(sl, s) { return !sl.store || sl.store === s.store; }
 
-/** 店舗間の移動時間（分）。同じ店舗・不明な店舗・設定のない組は 0 */
-function tnTravel_(settings, a, b) {
+/**
+ * 店舗間の移動時間（分）。同じ店舗・不明な店舗・設定のない組は 0。
+ * 先生ごとの分数（travel['@' + 先生ID]。2026-12-31。16章）があれば、どの組でもそれを使う（0＝見ない）
+ */
+function tnTravel_(settings, a, b, teacherId) {
   if (!a || !b || a === b) return 0;
   var t = (settings && settings.travel) || {};
+  var own = t['@' + teacherId]; if (own !== undefined && own !== null) return Number(own) || 0;
   var v = t[a + '|' + b]; if (v === undefined) v = t[b + '|' + a];
   return v === undefined ? 0 : Number(v) || 0;
 }
 
 /**
- * 3.6：店舗間の移動時間。同じ先生の同じ日の予約（塞ぐ状態のもの）と店舗が違うとき、間に移動時間以上の空きが要る。足りなければ理由。
+ * 3.6：店舗間の移動時間（先生ごとの分数は 16章）。同じ先生の同じ日の予約（塞ぐ状態のもの）と店舗が違うとき、間に移動時間以上の空きが要る。足りなければ理由。
  * オンラインの予約（b.online、または振替元がオンライン）は店舗を移動しないので見ない（2026-10-01）
  */
 function tnRejectTravel_(input, c) {
@@ -140,7 +144,7 @@ function tnRejectTravel_(input, c) {
     var b = input.bookings[i];
     if (b.teacherId !== c.teacherId || b.date !== c.date || blocking.indexOf(b.state) < 0 || tnIsOriginal_(input, b)) continue;
     if (!b.store || b.store === c.store || b.online) continue;
-    var need = tnTravel_(input.settings, b.store, c.store);
+    var need = tnTravel_(input.settings, b.store, c.store, c.teacherId);
     if (!need) continue;
     if (b.end <= c.start && c.start - b.end < need) return '店舗間の移動時間';
     if (c.end <= b.start && b.start - c.end < need) return '店舗間の移動時間';
